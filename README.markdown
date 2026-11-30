@@ -40,11 +40,11 @@ It stays out of your way. By default the dock rests behind your windows and rise
 
 - **Small and native** — one Rust executable (with the two Visual C++ runtime DLLs it ships with) and no installer. No framework to install, no service, no shell replacement: it is a normal window that behaves like one, on every monitor and at every DPI.
 - **Quiet when idle** — built on events, not polling. At rest it uses effectively no CPU and about 8 MB of private memory, and opening and closing folder stacks 200 times in a row did not make it grow.
-- **Simple, with the knobs that matter** — placement, icon size, spacing, labels and how the dock shows up. That is the whole customisation story: there is no skin engine to learn.
+- **Simple, with the knobs that matter** — placement, icon size, spacing, labels and how the dock shows up. That is the whole customisation story: there is no skin engine to learn, only one look in a light or dark variant.
 - **Private and offline** — no network code at all: no telemetry, no account, no update check. Its settings are one JSON file that you can read, edit and back up.
 - **Open source** — the whole code is here, with nothing hidden in a binary blob, and the scope is kept deliberately small.
 
-**Left out on purpose:** animations, skins and themes, plugins, widgets, system monitors, task switching and running-app indicators, live thumbnails, multiple docks, cloud sync, accounts and background updaters.
+**Left out on purpose:** animations, skins, user-made themes, plugins, widgets, system monitors, task switching and running-app indicators, live thumbnails, multiple docks, cloud sync, accounts and background updaters.
 
 ## Highlights
 
@@ -124,7 +124,7 @@ To uninstall, switch off *Start with Windows*, quit the dock, then delete its fo
 | **Events instead of polling** | Windows messages and one-shot timers only. The screen-edge trigger follows real mouse input on its own thread: no global mouse hook, no timer that keeps ticking. |
 | **Plain Win32 window ordering** | The dock is raised and lowered with ordinary z-order calls and never takes focus. No Explorer or desktop internals are touched, and it registers itself again when Explorer restarts. |
 | **One JSON file** | Readable, easy to back up and to move to another PC. No database, and the registry is used only for *Start with Windows*. |
-| **One look instead of skins** | A skin engine is a large amount of code to carry and keep fast. One clean look, in the system's light or dark theme, keeps the dock small. |
+| **One look instead of skins** | A skin engine is a large amount of code to carry and keep fast. One clean look, in a light or dark variant that follows Windows unless you fix it in the settings, keeps the dock small. |
 | **Folder stacks listed on open** | A stack reads its folder when you open it, shows the first entries and drops everything when it closes. Nothing watches your disk in the background. |
 
 ## Repository
