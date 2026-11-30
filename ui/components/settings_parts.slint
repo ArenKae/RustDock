@@ -1,4 +1,6 @@
-import { Button, LineEdit, Palette, ScrollView } from "std-widgets.slint";
+import { Button, Palette, ScrollView } from "std-widgets.slint";
+import { Accent } from "accent.slint";
+import { AccentLineEdit } from "controls.slint";
 import { Icons } from "../icons.slint";
 import { NumberRange } from "number_field.slint";
 import { DockItemView } from "../types.slint";
@@ -58,7 +60,7 @@ export component HelpBadge inherits Rectangle {
         width: 16px;
         height: 16px;
         source: Icons.help;
-        colorize: touch.has-hover ? Palette.accent-background : Palette.foreground.with-alpha(0.45);
+        colorize: touch.has-hover ? Accent.main : Palette.foreground.with-alpha(0.45);
     }
 
     touch := TouchArea {
@@ -155,7 +157,7 @@ export component SettingsCard inherits Rectangle {
             Glyph {
                 source: root.icon;
                 size: 22px;
-                tint: Palette.accent-background;
+                tint: Accent.main;
             }
 
             Text {
@@ -217,7 +219,7 @@ export component NavItem inherits Rectangle {
 
     min-height: 44px;
     border-radius: 6px;
-    background: root.selected ? Palette.accent-background.with-alpha(0.16) : touch.pressed ? Palette.foreground.with-alpha(0.09) : touch.has-hover ? Palette.foreground.with-alpha(0.05) : transparent;
+    background: root.selected ? Accent.soft : touch.pressed ? Palette.foreground.with-alpha(0.09) : touch.has-hover ? Palette.foreground.with-alpha(0.05) : transparent;
     accessible-role: tab;
     accessible-label: root.text;
     accessible-item-index: root.index;
@@ -239,7 +241,7 @@ export component NavItem inherits Rectangle {
         width: 3px;
         height: 20px;
         border-radius: 1.5px;
-        background: Palette.accent-background;
+        background: Accent.main;
         visible: root.selected;
     }
 
@@ -251,7 +253,7 @@ export component NavItem inherits Rectangle {
         Glyph {
             source: root.icon;
             size: 20px;
-            tint: root.selected ? Palette.accent-background : Palette.foreground.with-alpha(0.65);
+            tint: root.selected ? Accent.main : Palette.foreground.with-alpha(0.65);
         }
 
         Text {
@@ -279,7 +281,7 @@ export component PageHeader inherits HorizontalLayout {
         min-height: 44px;
         max-height: 44px;
         border-radius: 10px;
-        background: Palette.accent-background.with-alpha(0.16);
+        background: Accent.soft;
 
         Glyph {
             x: (parent.width - self.width) / 2;
@@ -288,7 +290,7 @@ export component PageHeader inherits HorizontalLayout {
             height: 26px;
             source: root.icon;
             size: 26px;
-            tint: Palette.accent-background;
+            tint: Accent.main;
         }
     }
 
@@ -451,7 +453,7 @@ export component StateIcon inherits Rectangle {
     }
 }
 
-export component FocusRequestEdit inherits LineEdit {
+export component FocusRequestEdit inherits AccentLineEdit {
     in-out property <bool> focus-requested;
 
     init => {
@@ -491,7 +493,7 @@ export component ItemRow inherits Rectangle {
         width: parent.width - 8px;
         height: parent.height - 4px;
         border-radius: 6px;
-        background: root.selected ? Palette.accent-background.with-alpha(0.16) : touch.has-hover ? Palette.foreground.with-alpha(0.05) : transparent;
+        background: root.selected ? Accent.soft : touch.has-hover ? Palette.foreground.with-alpha(0.05) : transparent;
 
         Rectangle {
             x: 0px;
@@ -499,7 +501,7 @@ export component ItemRow inherits Rectangle {
             width: 3px;
             height: 16px;
             border-radius: 1.5px;
-            background: Palette.accent-background;
+            background: Accent.main;
             visible: root.selected;
         }
 

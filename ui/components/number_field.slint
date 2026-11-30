@@ -1,4 +1,5 @@
 import { Palette } from "std-widgets.slint";
+import { Accent } from "accent.slint";
 
 export struct NumberRange {
     minimum: int,
@@ -125,7 +126,7 @@ export component NumberField {
         border-radius: 4px;
         background: Palette.control-background;
         border-width: 1px;
-        border-color: input.has-focus ? Palette.accent-background : Palette.border;
+        border-color: input.has-focus ? Accent.main : Palette.border;
 
         HorizontalLayout {
             padding-left: 12px;
@@ -137,8 +138,8 @@ export component NumberField {
             input := TextInput {
                 text: root.value;
                 color: Palette.control-foreground;
-                selection-background-color: Palette.selection-background;
-                selection-foreground-color: Palette.selection-foreground;
+                selection-background-color: Accent.main;
+                selection-foreground-color: Accent.on-main;
                 vertical-alignment: center;
                 accessible-role: none;
                 accepted => {

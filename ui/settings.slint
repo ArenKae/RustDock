@@ -1,5 +1,7 @@
-import { Button, ComboBox, LineEdit, ListView, Palette, ScrollView, Switch } from "std-widgets.slint";
+import { Button, ListView, Palette, ScrollView } from "std-widgets.slint";
+import { Accent } from "components/accent.slint";
 import { BrandBadge, BrandWordmark } from "components/brand.slint";
+import { AccentComboBox, AccentLineEdit, AccentSwitch } from "components/controls.slint";
 import { NumberField, NumberRange } from "components/number_field.slint";
 import {
     FocusRequestEdit,
@@ -342,7 +344,7 @@ export component SettingsWindow inherits Window {
                         SettingRow {
                             label: "Monitor";
                             help: "The monitor the dock lives on. \"Primary monitor\" follows whichever monitor Windows treats as primary. A monitor that is unplugged is remembered, and the dock goes back to it when it is connected again.";
-                            ComboBox {
+                            AccentComboBox {
                                 width: Metrics.wide-choice-width;
                                 accessible-label: "Monitor";
                                 model: root.monitor-names;
@@ -356,7 +358,7 @@ export component SettingsWindow inherits Window {
                         SettingRow {
                             label: "Edge";
                             help: "The screen edge the dock sits against. The dock is horizontal at the bottom and top, and vertical on the left and right.";
-                            ComboBox {
+                            AccentComboBox {
                                 width: Metrics.choice-width;
                                 accessible-label: "Edge";
                                 model: root.edge-names;
@@ -389,7 +391,7 @@ export component SettingsWindow inherits Window {
                         SettingRow {
                             label: "Alignment";
                             help: "Where the dock sits along its edge: at the start (left or top), in the center, or at the end (right or bottom).";
-                            ComboBox {
+                            AccentComboBox {
                                 width: Metrics.choice-width;
                                 accessible-label: "Alignment";
                                 model: root.alignment-names;
@@ -435,7 +437,7 @@ export component SettingsWindow inherits Window {
                         SettingRow {
                             label: "Keep clear of the taskbar";
                             help: "On: the dock sits next to the taskbar, inside the area Windows leaves for windows. Off: the dock sits against the screen edge itself, over the taskbar when they share an edge.";
-                            Switch {
+                            AccentSwitch {
                                 accessible-label: "Keep clear of the taskbar";
                                 checked <=> root.use-work-area;
                                 toggled => {
@@ -500,7 +502,7 @@ export component SettingsWindow inherits Window {
                         SettingRow {
                             label: "Labels";
                             help: "When item names appear. On hover: a label shows next to an icon while the pointer rests on it. Never: no labels.";
-                            ComboBox {
+                            AccentComboBox {
                                 width: Metrics.choice-width;
                                 accessible-label: "Labels";
                                 model: root.label-mode-names;
@@ -514,7 +516,7 @@ export component SettingsWindow inherits Window {
                         SettingRow {
                             label: "Theme";
                             help: "Colors of this settings window and of the dock frame. System follows the Windows app mode and changes with it. Light and Dark keep them in that mode whatever Windows uses. The icons, menus and labels keep their own look.";
-                            ComboBox {
+                            AccentComboBox {
                                 width: Metrics.choice-width;
                                 accessible-label: "Theme";
                                 model: root.theme-names;
@@ -528,7 +530,7 @@ export component SettingsWindow inherits Window {
                         SettingRow {
                             label: "Dock frame";
                             help: "Draws a solid plate behind the icons, covering the whole dock. The plate is dark in the dark theme and light in the light theme, following the Theme setting. Off: the icons sit directly on the desktop.";
-                            Switch {
+                            AccentSwitch {
                                 accessible-label: "Dock frame";
                                 checked <=> root.framed;
                                 toggled => {
@@ -545,7 +547,7 @@ export component SettingsWindow inherits Window {
                         SettingRow {
                             label: "Behavior";
                             help: "Raise on hover: the dock stays behind your windows and comes to the front when the pointer reaches its screen edge. Auto-hide: the dock stays hidden until the pointer reaches the edge. Always on top: the dock stays above every window.";
-                            ComboBox {
+                            AccentComboBox {
                                 width: Metrics.choice-width;
                                 accessible-label: "Behavior";
                                 model: root.behavior-names;
@@ -591,7 +593,7 @@ export component SettingsWindow inherits Window {
                         SettingRow {
                             label: "Start with Windows";
                             help: "Starts RustDock automatically when you sign in to Windows. You can also switch it off in Windows Settings, under Apps > Startup.";
-                            Switch {
+                            AccentSwitch {
                                 accessible-label: "Start with Windows";
                                 checked <=> root.autostart;
                                 toggled => {
@@ -659,7 +661,7 @@ export component SettingsWindow inherits Window {
                         SettingRow {
                             label: "Show hidden files in stacks";
                             help: "Also lists hidden and system files and folders when a folder opens as a stack.";
-                            Switch {
+                            AccentSwitch {
                                 accessible-label: "Show hidden files in stacks";
                                 checked <=> root.stack-show-hidden;
                                 toggled => {
@@ -817,7 +819,7 @@ export component SettingsWindow inherits Window {
                         HorizontalLayout {
                             spacing: 6px;
 
-                            ComboBox {
+                            AccentComboBox {
                                 min-width: 120px;
                                 accessible-label: "Tool to add";
                                 model: root.preset-names;
@@ -878,7 +880,7 @@ export component SettingsWindow inherits Window {
                                         height: 64px;
                                         source: Icons.separator;
                                         size: 56px;
-                                        tint: Palette.accent-background;
+                                        tint: Accent.main;
                                     }
                                 }
 
@@ -901,7 +903,7 @@ export component SettingsWindow inherits Window {
 
                                         Rectangle {
                                             border-radius: 11px;
-                                            background: Palette.accent-background.with-alpha(0.16);
+                                            background: Accent.soft;
 
                                             HorizontalLayout {
                                                 padding-left: 8px;
@@ -913,7 +915,7 @@ export component SettingsWindow inherits Window {
                                                 Glyph {
                                                     source: root.item-is-separator ? Icons.separator : root.item-is-program ? Icons.program : root.item-is-folder ? Icons.folder : root.item-is-shell ? Icons.shell : Icons.file;
                                                     size: 16px;
-                                                    tint: Palette.accent-background;
+                                                    tint: Accent.main;
                                                 }
 
                                                 Text {
@@ -1067,7 +1069,7 @@ export component SettingsWindow inherits Window {
                             EditorField {
                                 label: "Label";
                                 help: "The name shown in the hover label and in this list.";
-                                LineEdit {
+                                AccentLineEdit {
                                     min-width: 60px;
                                     horizontal-stretch: 1;
                                     accessible-label: "Label";
@@ -1109,7 +1111,7 @@ export component SettingsWindow inherits Window {
                             if root.item-is-program: EditorField {
                                 label: "Arguments";
                                 help: "Command-line arguments passed to the program, exactly as you would type them after its name.";
-                                LineEdit {
+                                AccentLineEdit {
                                     min-width: 60px;
                                     horizontal-stretch: 1;
                                     accessible-label: "Arguments";
@@ -1123,7 +1125,7 @@ export component SettingsWindow inherits Window {
                             if root.item-is-program: EditorField {
                                 label: "Start in";
                                 help: "The folder the program starts in. Leave it empty to let Windows choose.";
-                                LineEdit {
+                                AccentLineEdit {
                                     min-width: 60px;
                                     horizontal-stretch: 1;
                                     accessible-label: "Start in";
@@ -1148,7 +1150,7 @@ export component SettingsWindow inherits Window {
                             if root.item-is-program: SettingRow {
                                 label: "Run as administrator";
                                 help: "Starts the program with administrator rights. Windows asks for confirmation each time.";
-                                Switch {
+                                AccentSwitch {
                                     accessible-label: "Run as administrator";
                                     checked <=> root.item-run-as-admin;
                                     toggled => {
@@ -1160,7 +1162,7 @@ export component SettingsWindow inherits Window {
                             if root.item-is-folder: SettingRow {
                                 label: "Opens as";
                                 help: "Stack: a grid of the folder's contents pops up above the dock. Explorer window: the folder opens in File Explorer.";
-                                ComboBox {
+                                AccentComboBox {
                                     width: Metrics.choice-width;
                                     accessible-label: "Opens as";
                                     model: root.folder-mode-names;

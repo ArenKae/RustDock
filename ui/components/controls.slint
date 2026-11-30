@@ -1,0 +1,565 @@
+import { Palette, ScrollView } from "std-widgets.slint";
+import { Accent } from "accent.slint";
+
+global Neutral {
+    out property <color> focus-outer: Accent.is-dark ? #ffffff : #000000e6;
+    out property <color> focus-inner: Accent.is-dark ? #000000b3 : #ffffff;
+    out property <color> rail: Accent.is-dark ? #0000001a : #00000005;
+    out property <color> rail-hover: Accent.is-dark ? #ffffff0a : #0000000f;
+    out property <color> rail-pressed: Accent.is-dark ? #ffffff12 : #00000017;
+    out property <color> stroke-strong: Accent.is-dark ? #ffffff99 : #00000099;
+    out property <color> thumb-off: Accent.is-dark ? #ffffffc9 : #00000099;
+    out property <color> field-active: Accent.is-dark ? #1e1e1eb3 : #ffffff;
+    out property <color> field-disabled: Accent.is-dark ? #ffffff0a : #f9f9f94d;
+    out property <brush> field-border: Accent.is-dark ? @linear-gradient(180deg, #ffffff14 99.98%, #ffffff8a 100%) : @linear-gradient(180deg, #0000000f 99.99%, #00000073 100%);
+    out property <brush> combo-border: Accent.is-dark ? @linear-gradient(180deg, #ffffff17 0%, #00000012 8.33%) : @linear-gradient(180deg, #0000000f 90.58%, #00000029 100%);
+    out property <color> combo-hover: Accent.is-dark ? #ffffff14 : #f9f9f980;
+    out property <color> combo-pressed: Accent.is-dark ? #ffffff0a : #0000000f;
+    out property <color> text-secondary: Accent.is-dark ? #ffffffc9 : #00000099;
+    out property <color> text-tertiary: Accent.is-dark ? #ffffff8a : #00000073;
+    out property <color> text-disabled: Accent.is-dark ? #ffffff5e : #0000005e;
+    out property <color> menu-stroke: Accent.is-dark ? #00000033 : #0000000f;
+    out property <color> shadow: Accent.is-dark ? #00000042 : #00000024;
+    out property <color> item-hover: Accent.is-dark ? #ffffff0f : #0000000a;
+    out property <color> item-pressed: Accent.is-dark ? #ffffff0a : #00000005;
+}
+
+component FocusRing inherits Rectangle {
+    border-width: 2px;
+    border-color: Neutral.focus-outer;
+
+    Rectangle {
+        x: parent.border-width;
+        y: parent.border-width;
+        width: parent.width - 2 * parent.border-width;
+        height: parent.height - 2 * parent.border-width;
+        border-width: 1px;
+        border-radius: parent.border-radius - 2px;
+        border-color: Neutral.focus-inner;
+    }
+}
+
+export component AccentSwitch {
+    in property <bool> enabled: true;
+    in-out property <bool> checked;
+    out property <bool> has-focus: focus-scope.has-focus;
+    callback toggled();
+
+    function toggle-checked() {
+        if !root.enabled {
+            return;
+        }
+        root.checked = !root.checked;
+        root.toggled();
+    }
+
+    min-width: max(40px, layout.min-width);
+    min-height: max(20px, layout.min-height);
+    vertical-stretch: 0;
+    horizontal-stretch: 0;
+    accessible-enabled: root.enabled;
+    accessible-checkable: true;
+    accessible-checked <=> root.checked;
+    accessible-role: switch;
+    accessible-action-default => {
+        root.toggle-checked();
+    }
+    forward-focus: focus-scope;
+
+    layout := HorizontalLayout {
+        VerticalLayout {
+            alignment: center;
+
+            Rectangle {
+                width: 40px;
+                height: 20px;
+                opacity: root.enabled ? 1 : 0.4;
+
+                rail := Rectangle {
+                    border-radius: 10px;
+                    border-width: root.checked ? 0px : 1px;
+                    border-color: Neutral.stroke-strong;
+                    background: root.checked ? (touch.pressed ? Accent.main-pressed : touch.has-hover ? Accent.main-hover : Accent.main) : (touch.pressed ? Neutral.rail-pressed : touch.has-hover ? Neutral.rail-hover : Neutral.rail);
+                }
+
+                thumb := Rectangle {
+                    x: root.checked ? parent.width - self.width - 4px : 4px;
+                    y: (parent.height - self.height) / 2;
+                    width: touch.pressed ? 17px : 12px;
+                    height: touch.pressed ? 14px : self.width;
+                    border-radius: self.height / 2;
+                    background: root.checked ? Accent.on-main : Neutral.thumb-off;
+
+                    animate background, width {
+                        duration: 150ms;
+                        easing: linear;
+                    }
+                }
+
+                if root.has-focus && root.enabled: FocusRing {
+                    border-radius: rail.border-radius;
+                }
+            }
+        }
+    }
+
+    touch := TouchArea {
+        enabled <=> root.enabled;
+
+        clicked => {
+            root.toggle-checked();
+        }
+    }
+
+    focus-scope := FocusScope {
+        x: 0px;
+        width: 0px;
+        enabled <=> root.enabled;
+
+        key-pressed(event) => {
+            if event.text == Key.Space || event.text == Key.Return {
+                root.toggle-checked();
+                return accept;
+            }
+            return reject;
+        }
+    }
+}
+
+export component AccentLineEdit {
+    in property <string> placeholder-text;
+    in property <bool> enabled: true;
+    in property <bool> read-only;
+    in-out property <string> text <=> input.text;
+    out property <bool> has-focus: input.has-focus;
+    callback accepted(text: string);
+    callback edited(text: string);
+
+    property <length> margin: layout.padding-left + layout.padding-right;
+
+    accessible-role: text-input;
+    accessible-enabled: root.enabled;
+    accessible-value <=> root.text;
+    accessible-placeholder-text: root.placeholder-text;
+    accessible-read-only: root.read-only;
+    accessible-action-set-value(v) => {
+        root.text = v;
+        root.edited(v);
+    }
+    accessible-action-set-selection-offsets(anchor, focus) => {
+        input.set-selection-offsets(anchor, focus);
+    }
+
+    vertical-stretch: 0;
+    horizontal-stretch: 1;
+    min-width: max(160px, layout.min-width);
+    min-height: max(32px, layout.min-height);
+    forward-focus: input;
+
+    background := Rectangle {
+        border-radius: 4px;
+        background: !root.enabled ? Neutral.field-disabled : root.has-focus ? Neutral.field-active : Palette.control-background;
+        border-width: 1px;
+        border-color: Neutral.field-border;
+
+        layout := HorizontalLayout {
+            padding-left: 12px;
+            padding-right: 12px;
+
+            field := Rectangle {
+                horizontal-stretch: 1;
+                min-width: 1px;
+                min-height: input.preferred-height;
+                clip: true;
+
+                Text {
+                    width: 100%;
+                    height: 100%;
+                    vertical-alignment: center;
+                    text: (root.text == "" && input.preedit-text == "") ? root.placeholder-text : "";
+                    color: root.enabled ? Neutral.text-secondary : Neutral.text-disabled;
+                    accessible-role: none;
+                }
+
+                ContextMenuArea {
+                    enabled: root.enabled;
+
+                    Menu {
+                        if !root.read-only: MenuItem {
+                            title: @tr("Undo");
+                            activated => {
+                                input.undo();
+                            }
+                        }
+
+                        if !root.read-only: MenuItem {
+                            title: @tr("Redo");
+                            activated => {
+                                input.redo();
+                            }
+                        }
+
+                        if !root.read-only: MenuSeparator { }
+
+                        if !root.read-only: MenuItem {
+                            title: @tr("Cut");
+                            enabled: input.has-selection;
+                            activated => {
+                                input.cut();
+                            }
+                        }
+
+                        MenuItem {
+                            title: @tr("Copy");
+                            enabled: input.has-selection;
+                            activated => {
+                                input.copy();
+                            }
+                        }
+
+                        if !root.read-only: MenuItem {
+                            title: @tr("Paste");
+                            activated => {
+                                input.paste();
+                            }
+                        }
+
+                        MenuItem {
+                            title: @tr("Select All");
+                            enabled: !root.text.is-empty;
+                            activated => {
+                                input.select-all();
+                            }
+                        }
+                    }
+
+                    input := TextInput {
+                        property <length> computed-x;
+
+                        x: min(0px, max(parent.width - self.width - self.text-cursor-width, self.computed-x));
+                        width: max(parent.width - self.text-cursor-width, self.preferred-width);
+                        height: 100%;
+                        vertical-alignment: center;
+                        color: root.enabled ? Palette.foreground : Neutral.text-disabled;
+                        selection-background-color: Accent.main;
+                        selection-foreground-color: Accent.on-main;
+                        enabled: root.enabled;
+                        read-only: root.read-only;
+                        accessible-role: none;
+
+                        cursor-position-changed(cursor-position) => {
+                            if cursor-position.x + self.computed-x < root.margin {
+                                self.computed-x = -cursor-position.x + root.margin;
+                            } else if cursor-position.x + self.computed-x > parent.width - root.margin - self.text-cursor-width {
+                                self.computed-x = parent.width - cursor-position.x - root.margin - self.text-cursor-width;
+                            }
+                        }
+
+                        accepted => {
+                            root.accepted(self.text);
+                        }
+
+                        edited => {
+                            root.edited(self.text);
+                        }
+                    }
+                }
+            }
+
+            if !root.text.is-empty && root.enabled && !root.read-only && root.has-focus: Rectangle {
+                width: 16px;
+
+                Path {
+                    x: (parent.width - self.width) / 2;
+                    y: (parent.height - self.height) / 2;
+                    width: 10px;
+                    height: 10px;
+                    viewbox-width: 10;
+                    viewbox-height: 10;
+                    commands: "M 1 1 L 9 9 M 9 1 L 1 9";
+                    stroke: Palette.foreground;
+                    stroke-width: 1.2px;
+                    fill: transparent;
+                }
+
+                TouchArea {
+                    clicked => {
+                        input.text = "";
+                        root.edited("");
+                        input.focus();
+                    }
+                }
+            }
+        }
+
+        Rectangle {
+            x: parent.border-radius;
+            y: parent.height - self.height;
+            width: parent.width - 2 * parent.border-radius;
+            height: 2px;
+            border-radius: 1px;
+            background: root.has-focus && root.enabled ? Accent.main : transparent;
+        }
+    }
+}
+
+component MenuSurface inherits Rectangle {
+    border-radius: 7px;
+    background: Palette.alternate-background;
+    drop-shadow-blur: 16px;
+    drop-shadow-offset-y: 8px;
+    drop-shadow-color: Neutral.shadow;
+
+    Rectangle {
+        border-width: 1px;
+        border-radius: parent.border-radius;
+        border-color: Neutral.menu-stroke;
+    }
+}
+
+component ComboItem {
+    in property <string> label;
+    in property <bool> is-selected;
+    in property <bool> has-hover;
+    in property <bool> pressed;
+
+    min-width: row.min-width;
+    min-height: max(40px, row.min-height);
+    vertical-stretch: 0;
+    horizontal-stretch: 1;
+    accessible-role: list-item;
+    accessible-label: root.label;
+    accessible-item-selectable: true;
+    accessible-item-selected: root.is-selected;
+
+    plate := Rectangle {
+        width: root.width - 6px;
+        height: root.height - 4px;
+        border-radius: 4px;
+        background: root.pressed ? (root.is-selected ? Neutral.item-hover : Neutral.item-pressed) : root.has-hover ? (root.is-selected ? Neutral.item-pressed : Neutral.item-hover) : root.is-selected ? Neutral.item-hover : transparent;
+
+        row := HorizontalLayout {
+            padding-left: 16px;
+            padding-right: 16px;
+            spacing: 4px;
+
+            Text {
+                text: root.label;
+                color: root.has-hover ? Neutral.text-secondary : Palette.control-foreground;
+                vertical-alignment: center;
+                horizontal-alignment: left;
+                overflow: elide;
+                accessible-role: none;
+            }
+        }
+
+        Rectangle {
+            x: 0px;
+            y: (parent.height - self.height) / 2;
+            width: 3px;
+            height: root.is-selected ? 16px : 0px;
+            border-radius: 2px;
+            background: Accent.main;
+        }
+    }
+
+    @children
+}
+
+export component AccentComboBox {
+    in property <[string]> model;
+    in property <bool> enabled: true;
+    in-out property <int> current-index: 0;
+    out property <string> current-value: root.current-index >= 0 && root.current-index < root.model.length ? root.model[root.current-index] : "";
+    out property <bool> has-focus: (focus-scope.has-focus || root.popup-has-focus) && root.enabled;
+    callback selected(current-value: string);
+
+    property <bool> popup-has-focus;
+    property <length> popup-padding: 4px;
+    property <length> item-height: 40px;
+    property <length> scroll-delta: 2px;
+    property <int> visible-items: min(6, root.model.length);
+    property <length> popup-scroll-y: -max(0, root.current-index - root.visible-items + 1) * root.item-height;
+
+    function choose(index: int) {
+        if !root.enabled {
+            return;
+        }
+        root.current-index = index;
+        root.selected(root.current-value);
+    }
+
+    function move-up() {
+        root.choose(Math.max(root.current-index - 1, 0));
+    }
+
+    function move-down() {
+        root.choose(Math.min(root.current-index + 1, root.model.length - 1));
+    }
+
+    function show-popup() {
+        popup.show();
+    }
+
+    min-width: max(160px, layout.min-width);
+    min-height: max(32px, layout.min-height);
+    horizontal-stretch: 1;
+    vertical-stretch: 0;
+    forward-focus: focus-scope;
+    accessible-role: combobox;
+    accessible-enabled: root.enabled;
+    accessible-expandable: true;
+    accessible-expanded: root.popup-has-focus;
+    accessible-value: root.current-value;
+    accessible-action-expand => {
+        root.show-popup();
+    }
+
+    background := Rectangle {
+        border-radius: 3px;
+        background: !root.enabled ? Neutral.field-disabled : touch.pressed ? Neutral.combo-pressed : touch.has-hover ? Neutral.combo-hover : Palette.control-background;
+        border-width: 1px;
+        border-color: Neutral.combo-border;
+
+        layout := HorizontalLayout {
+            padding-left: 11px;
+            padding-right: 11px;
+            spacing: 8px;
+
+            Text {
+                horizontal-stretch: 1;
+                horizontal-alignment: left;
+                vertical-alignment: center;
+                color: !root.enabled ? Neutral.text-disabled : touch.pressed ? Neutral.text-secondary : Palette.control-foreground;
+                text: root.current-value;
+                overflow: elide;
+                accessible-role: none;
+            }
+
+            Rectangle {
+                width: 12px;
+
+                Path {
+                    x: (parent.width - self.width) / 2;
+                    y: (parent.height - self.height) / 2;
+                    width: 10px;
+                    height: 6px;
+                    viewbox-width: 10;
+                    viewbox-height: 6;
+                    commands: "M 1 1 L 5 5 L 9 1";
+                    stroke: !root.enabled ? Neutral.text-disabled : touch.pressed ? Neutral.text-tertiary : Neutral.text-secondary;
+                    stroke-width: 1.2px;
+                    fill: transparent;
+                }
+            }
+        }
+    }
+
+    if root.has-focus && root.enabled: FocusRing {
+        border-radius: background.border-radius;
+    }
+
+    focus-scope := FocusScope {
+        enabled <=> root.enabled;
+
+        changed has-focus => {
+            if self.has-focus {
+                root.popup-has-focus = false;
+            }
+        }
+
+        key-pressed(event) => {
+            if !self.enabled {
+                return reject;
+            }
+            if event.text == Key.UpArrow {
+                root.move-up();
+                return accept;
+            } else if event.text == Key.DownArrow {
+                root.move-down();
+                return accept;
+            } else if event.text == Key.Return {
+                root.show-popup();
+            }
+            return reject;
+        }
+
+        touch := TouchArea {
+            enabled: root.enabled;
+
+            clicked => {
+                focus-scope.focus();
+                root.show-popup();
+            }
+
+            scroll-event(event) => {
+                if !root.has-focus {
+                    return reject;
+                }
+                if event.delta-y < -root.scroll-delta {
+                    root.move-down();
+                    return accept;
+                }
+                if event.delta-y > root.scroll-delta {
+                    root.move-up();
+                    return accept;
+                }
+                reject
+            }
+        }
+    }
+
+    popup := PopupWindow {
+        x: 0px;
+        y: -4px;
+        width: root.width;
+        height: root.visible-items * root.item-height + 2 * root.popup-padding;
+        close-policy: close-on-click-outside;
+        forward-focus: popup-scope;
+
+        popup-scope := FocusScope {
+            focus-changed-event => {
+                root.popup-has-focus = self.has-focus;
+            }
+
+            key-pressed(event) => {
+                if event.text == Key.UpArrow {
+                    root.move-up();
+                    return accept;
+                } else if event.text == Key.DownArrow {
+                    root.move-down();
+                    return accept;
+                } else if event.text == Key.Return || event.text == Key.Escape {
+                    popup.close();
+                    return accept;
+                }
+                return reject;
+            }
+
+            MenuSurface {
+                ScrollView {
+                    content-y: root.popup-scroll-y;
+
+                    VerticalLayout {
+                        alignment: start;
+                        padding: root.popup-padding;
+
+                        for value[index] in root.model: ComboItem {
+                            label: value;
+                            is-selected: index == root.current-index;
+                            has-hover: item-touch.has-hover;
+                            pressed: item-touch.pressed;
+
+                            item-touch := TouchArea {
+                                clicked => {
+                                    root.choose(index);
+                                    popup.close();
+                                }
+                            }
+                        }
+                    }
+                }
+            }
+        }
+    }
+}
