@@ -248,10 +248,15 @@ export component SettingsWindow inherits Window {
                     padding: 4px;
                     padding-bottom: 10px;
 
-                    if root.config-status-failed: Glyph {
-                        source: Icons.warning;
-                        size: 14px;
-                        tint: root.dark ? #f28b82 : #b3261e;
+                    if root.config-status-failed: VerticalLayout {
+                        alignment: start;
+                        padding-top: 1px;
+
+                        Glyph {
+                            source: Icons.warning;
+                            size: 14px;
+                            tint: root.dark ? #f28b82 : #b3261e;
+                        }
                     }
 
                     Text {
@@ -261,6 +266,8 @@ export component SettingsWindow inherits Window {
                         opacity: root.config-status-failed ? 1 : 0.8;
                         font-size: 12px;
                         wrap: word-wrap;
+                        overflow: elide;
+                        max-lines: 14;
                     }
                 }
 

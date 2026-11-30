@@ -171,6 +171,15 @@ fn settings_shots(target: &Target<'_>, dark: bool) -> Outcome {
         &format!("settings-dock-import-failed-{theme}"),
         (1000, 1160),
     )?;
+    for (name, message, failed) in status_cases() {
+        window.set_config_status(message.into());
+        window.set_config_status_failed(failed);
+        target.render(
+            &surface,
+            &format!("settings-status-{name}-{theme}"),
+            (1000, 600),
+        )?;
+    }
     window.set_config_status(SharedString::new());
     window.set_config_status_failed(false);
     window.set_edge_index(2);
@@ -246,6 +255,61 @@ fn settings_shots(target: &Target<'_>, dark: bool) -> Outcome {
     )?;
     window.hide()?;
     Ok(())
+}
+
+const SHORT_PATH: &str = r"C:\Users\Aren\Downloads\config.json";
+const DEEP_PATH: &str =
+    r"C:\Users\Aren\Documents\Backups\RustDock\ExportedConfigurations\2026-11-30-final\config.json";
+const SPACED_PATH: &str = r"D:\Work Files\My Projects\RustDock Backups\Dock Configuration Exports 2026\Final Reviewed Copy\config.json";
+
+fn status_cases() -> Vec<(&'static str, String, bool)> {
+    let extreme_path = format!(
+        r"C:\{}config.json",
+        r"ExportedConfigurationFolder\".repeat(9)
+    );
+    vec![
+        (
+            "exported",
+            format!("Exported the configuration to {SHORT_PATH}."),
+            false,
+        ),
+        (
+            "exported-long",
+            format!("Exported the configuration to {DEEP_PATH}."),
+            false,
+        ),
+        (
+            "exported-spaces",
+            format!("Exported the configuration to {SPACED_PATH}."),
+            false,
+        ),
+        (
+            "export-failed-long",
+            format!(
+                "The configuration could not be exported to {DEEP_PATH}: The system cannot find the path specified. (os error 3)"
+            ),
+            true,
+        ),
+        (
+            "export-failed-extreme",
+            format!(
+                "The configuration could not be exported to {extreme_path}: Access is denied. (os error 5)"
+            ),
+            true,
+        ),
+        (
+            "imported-all",
+            "Imported office-dock-2026-11-30.json. The previous configuration is kept as config.before-import.json. 12 values in the file were adjusted (see the log). The monitor in the file is not connected, so the dock is on the primary monitor. It could not be written to the config file and is lost when RustDock quits."
+                .into(),
+            false,
+        ),
+        (
+            "import-failed-long",
+            r#"Nothing was imported. The "dock" section is not valid: unknown variant `bottom-left`, expected one of `bottom`, `top`, `left`, `right` at line 4 column 25 (and 3 more problems)"#
+                .into(),
+            true,
+        ),
+    ]
 }
 
 fn new_program_shot(
