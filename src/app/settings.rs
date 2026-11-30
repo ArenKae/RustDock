@@ -2,6 +2,9 @@ use std::error::Error;
 use std::ops::RangeInclusive;
 use std::rc::Rc;
 
+use slint::winit_030::winit::event::WindowEvent;
+use slint::winit_030::winit::window::Theme;
+use slint::winit_030::{EventResult, WinitWindowAccessor};
 use slint::{CloseRequestResponse, ComponentHandle, Image, Model, ModelRc, SharedString, VecModel};
 use tracing::{info, warn};
 
@@ -12,11 +15,13 @@ use super::geometry::{Rect, Screen};
 use super::popup::{apply_bounds, watch_handle};
 use super::settings_form::{
     self, ALIGNMENTS, BEHAVIORS, DockForm, EDGES, FOLDER_MODES, ItemForm, ItemKind, LABEL_MODES,
-    MonitorChoice,
+    MonitorChoice, THEME_MODES,
 };
+use super::theme::effective_dark;
 use crate::model::config::{
     Config, ICON_SIZE_RANGE, LOWER_DELAY_RANGE, MARGIN_RANGE, OFFSET_RANGE, SEPARATOR_WIDTH_RANGE,
     SPACING_RANGE, STACK_MAX_ITEMS_RANGE, STACK_NAME_LINES_RANGE, TRIGGER_THICKNESS_RANGE,
+    ThemeMode,
 };
 use crate::model::dock_item::{DockItem, ItemId};
 use crate::model::presets::{self, Preset};
@@ -38,6 +43,7 @@ pub struct SettingsSession {
     handle: Option<isize>,
     screens: Vec<Screen>,
     monitors: Vec<MonitorChoice>,
+    theme: ThemeMode,
     item_ids: Vec<ItemId>,
     list: Rc<VecModel<DockItemView>>,
 }
@@ -72,6 +78,7 @@ impl SettingsSession {
         window.set_alignment_names(strings(&settings_form::names(&ALIGNMENTS)));
         window.set_behavior_names(strings(&settings_form::names(&BEHAVIORS)));
         window.set_label_mode_names(strings(&settings_form::names(&LABEL_MODES)));
+        window.set_theme_names(strings(&settings_form::names(&THEME_MODES)));
         window.set_folder_mode_names(strings(&settings_form::names(&FOLDER_MODES)));
         window.set_offset_range(number_range(&OFFSET_RANGE));
         window.set_margin_range(number_range(&MARGIN_RANGE));
@@ -100,6 +107,7 @@ impl SettingsSession {
             handle: None,
             screens,
             monitors: Vec::new(),
+            theme: config.theme,
             item_ids: Vec::new(),
             list,
         };
@@ -121,6 +129,7 @@ impl SettingsSession {
         if let Err(error) = window::set_app_icon(handle) {
             warn!(%error, "settings window icon could not be set");
         }
+        self.sync_theme();
         let activated = window::activate(handle);
         info!(activated, "settings shown");
     }
@@ -146,6 +155,28 @@ impl SettingsSession {
 
     pub fn commit_numbers(&self) {
         self.window.invoke_commit_numbers();
+    }
+
+    pub fn apply_theme(&mut self, theme: ThemeMode) {
+        self.theme = theme;
+        self.sync_theme();
+    }
+
+    pub fn sync_theme(&self) {
+        let forced = self.theme.forced_dark();
+        let system_dark = self
+            .window
+            .window()
+            .with_winit_window(|native| {
+                native.set_theme(forced.map(title_bar_theme));
+                native.theme().map(|theme| theme == Theme::Dark)
+            })
+            .flatten();
+        let dark = effective_dark(self.theme, system_dark);
+        if let Some(dark) = dark {
+            self.window.invoke_use_dark(dark);
+        }
+        info!(theme = ?self.theme, ?system_dark, ?dark, "settings theme applied");
     }
 
     pub fn show_autostart(&self, state: &AutostartState) {
@@ -177,6 +208,8 @@ impl SettingsSession {
         window.set_alignment_index(form.alignment as i32);
         window.set_behavior_index(form.behavior as i32);
         window.set_label_mode_index(form.labels as i32);
+        window.set_theme_index(form.theme as i32);
+        window.set_framed(form.framed);
         window.set_offset(form.offset);
         window.set_margin(form.margin);
         window.set_icon_size(form.icon_size);
@@ -189,6 +222,7 @@ impl SettingsSession {
         window.set_stack_show_hidden(form.stack_show_hidden);
         window.set_stack_name_lines(form.stack_name_lines);
         self.refresh_hint();
+        self.apply_theme(config.theme);
     }
 
     pub fn read_dock(&self) -> DockForm {
@@ -199,6 +233,8 @@ impl SettingsSession {
             alignment: index(window.get_alignment_index()),
             behavior: index(window.get_behavior_index()),
             labels: index(window.get_label_mode_index()),
+            theme: index(window.get_theme_index()),
+            framed: window.get_framed(),
             offset: window.get_offset(),
             margin: window.get_margin(),
             icon_size: window.get_icon_size(),
@@ -382,6 +418,10 @@ fn index(value: i32) -> usize {
     usize::try_from(value).unwrap_or(0)
 }
 
+fn title_bar_theme(dark: bool) -> Theme {
+    if dark { Theme::Dark } else { Theme::Light }
+}
+
 fn number_range<T: Copy + Into<i64>>(range: &RangeInclusive<T>) -> NumberRange {
     let bound = |value: T| i32::try_from(value.into()).unwrap_or(i32::MAX);
     NumberRange {
@@ -447,4 +487,24 @@ fn forward_callbacks(window: &SettingsWindow, post: &Post) {
         send(SettingsEvent::Closed);
         CloseRequestResponse::KeepWindowShown
     });
+    let send = Rc::clone(post);
+    window.window().on_winit_window_event(move |_, event| {
+        if matches!(event, WindowEvent::ThemeChanged(_)) {
+            send(SettingsEvent::SystemThemeChanged);
+        }
+        EventResult::Propagate
+    });
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn the_title_bar_is_forced_only_with_a_forced_theme() {
+        let bar = |theme: ThemeMode| theme.forced_dark().map(title_bar_theme);
+        assert_eq!(bar(ThemeMode::System), None);
+        assert_eq!(bar(ThemeMode::Light), Some(Theme::Light));
+        assert_eq!(bar(ThemeMode::Dark), Some(Theme::Dark));
+    }
 }

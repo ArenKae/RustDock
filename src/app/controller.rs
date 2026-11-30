@@ -26,6 +26,7 @@ use super::label::HoverLabel;
 use super::menu;
 use super::popup::Popup;
 use super::settings::SettingsSession;
+use super::theme::{frame_look, system_dark};
 use super::view::{self, ItemIcon};
 use super::visibility::{self, DockVisibilityState, VisibilityEffect, VisibilityEvent};
 use crate::DockWindow;
@@ -256,6 +257,7 @@ impl App {
                 self.place();
             }
             AppEvent::ScaleChanged => self.schedule_verify(),
+            AppEvent::SystemThemeChanged => self.present_theme(),
             AppEvent::RecycleBinChanged => self.recycle_bin_changed(),
             AppEvent::VerifyPlacement => self.verify_placement(),
             AppEvent::ItemActivated { id, anchor } => self.activate(id, anchor),
@@ -573,6 +575,23 @@ impl App {
             .set_separator_width(settings.separator_width as f32);
         self.dock.set_dock_padding(DOCK_PADDING as f32);
         self.dock.set_vertical(!settings.edge.is_horizontal());
+        self.write_theme();
+    }
+
+    fn present_theme(&self) {
+        if !self.defer_while_hidden() {
+            self.write_theme();
+        }
+    }
+
+    fn write_theme(&self) {
+        let system = system_dark(self.dock.window());
+        let look = frame_look(self.config.theme, self.config.dock.framed, system);
+        if let Some(dark) = look.dark {
+            self.dock.set_dark(dark);
+        }
+        self.dock.set_framed(look.framed);
+        debug!(theme = ?self.config.theme, ?system, ?look, "dock theme written");
     }
 
     // Slint keeps repainting a window it believes is visible until the paint arrives, and a window
@@ -711,6 +730,7 @@ impl App {
             Ok(surface) => {
                 info!(hwnd = format_args!("{handle:#x}"), "dock surface attached");
                 self.surface = Some(surface);
+                self.present_theme();
                 self.apply_dock_bounds();
                 self.change_surface("lowered", DockSurface::lower);
                 self.start_visibility();

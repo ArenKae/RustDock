@@ -145,7 +145,7 @@ fn main() -> Outcome {
 fn settings_shots(target: &Target<'_>, dark: bool) -> Outcome {
     let theme = if dark { "dark" } else { "light" };
     let window = SettingsWindow::new()?;
-    window.global::<Theme>().invoke_use_dark(dark);
+    window.invoke_use_dark(dark);
     fill_settings(&window);
     window.show()?;
     let surface = target.take_window()?;
@@ -297,12 +297,14 @@ fn fill_settings(window: &SettingsWindow) {
     window.set_alignment_names(strings(&["Start", "Center", "End"]));
     window.set_behavior_names(strings(&["Raise on hover", "Auto-hide", "Always on top"]));
     window.set_label_mode_names(strings(&["On hover", "Never"]));
+    window.set_theme_names(strings(&["System", "Light", "Dark"]));
     window.set_folder_mode_names(strings(&["Stack", "Explorer window"]));
     window.set_preset_names(strings(&["Task Manager", "Control Panel", "Recycle Bin"]));
     window.set_edge_index(0);
     window.set_alignment_index(1);
     window.set_behavior_index(0);
     window.set_label_mode_index(0);
+    window.set_theme_index(0);
     window.set_edge_hint(
         "This edge borders another monitor, so the pointer won't stop at it and the dock is harder to bring up."
             .into(),
@@ -684,12 +686,7 @@ fn dock_shots(target: &Target<'_>) -> Outcome {
     )?;
     window.hide()?;
 
-    let vertical_items: Vec<DockItemView> = {
-        let mut list: Vec<DockItemView> = sample_items().into_iter().take(2).collect();
-        list.push(separator_view(100));
-        list.extend(sample_items().into_iter().skip(2).take(2));
-        list
-    };
+    let vertical_items = vertical_dock_items();
     let window = dock_window(&vertical_items, 20.0, None, true)?;
     let surface = target.take_window()?;
     let metrics = DockMetrics::of(&window);
@@ -702,6 +699,53 @@ fn dock_shots(target: &Target<'_>) -> Outcome {
         ),
     )?;
     window.hide()?;
+    framed_dock_shots(target, backdrops)
+}
+
+fn vertical_dock_items() -> Vec<DockItemView> {
+    let mut list: Vec<DockItemView> = sample_items().into_iter().take(2).collect();
+    list.push(separator_view(100));
+    list.extend(sample_items().into_iter().skip(2).take(2));
+    list
+}
+
+fn framed_dock_shots(target: &Target<'_>, backdrops: [(&str, Rgb8Pixel); 2]) -> Outcome {
+    let horizontal_items = dock_items();
+    let vertical_items = vertical_dock_items();
+    for ((theme, backdrop), dark) in backdrops.into_iter().zip([true, false]) {
+        for (name, items, vertical) in [
+            ("dock-framed", &horizontal_items, false),
+            ("dock-framed-vertical", &vertical_items, true),
+        ] {
+            let window = dock_window(items, 14.0, None, vertical)?;
+            let surface = target.take_window()?;
+            window.set_framed(true);
+            window.set_dark(dark);
+            let metrics = DockMetrics::of(&window);
+            let length = metrics.length(items).round() as u32;
+            let thickness = metrics.thickness().round() as u32;
+            let along = metrics.center(items, 1);
+            let across = metrics.thickness() / 2.0;
+            let (size, x, y) = if vertical {
+                ((thickness, length), across, along)
+            } else {
+                ((length, thickness), along, across)
+            };
+            let pointer = Pointer {
+                x,
+                y,
+                pressed: false,
+            };
+            target.render_on(
+                &surface,
+                &format!("{name}-{theme}"),
+                size,
+                backdrop,
+                Some(pointer),
+            )?;
+            window.hide()?;
+        }
+    }
     Ok(())
 }
 

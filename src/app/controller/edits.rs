@@ -124,6 +124,11 @@ impl App {
             SettingsEvent::ExportConfig => self.export_config(),
             SettingsEvent::ImportConfig => self.import_config(),
             SettingsEvent::AutostartChanged => self.autostart_changed(),
+            SettingsEvent::SystemThemeChanged => {
+                if let Some(settings) = &self.settings {
+                    settings.sync_theme();
+                }
+            }
         }
     }
 
@@ -298,8 +303,14 @@ impl App {
         let form = settings.read_dock();
         let previous_behavior = self.config.dock.behavior;
         let previous_monitor = self.config.dock.monitor.clone();
+        let previous_theme = self.config.theme;
         form.apply(&mut self.config, settings.monitors());
         settings.refresh_hint();
+        if self.config.theme != previous_theme
+            && let Some(settings) = &mut self.settings
+        {
+            settings.apply_theme(self.config.theme);
+        }
         let behavior = self.config.dock.behavior;
         self.config.dock.behavior = previous_behavior;
         if self.config.dock.monitor != previous_monitor {

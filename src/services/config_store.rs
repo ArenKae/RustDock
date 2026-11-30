@@ -11,7 +11,7 @@ use serde_json::Value;
 use crate::model::config::{CONFIG_VERSION, Config, ConfigIssue};
 use crate::model::dock_item::DockItem;
 
-const SECTIONS: [&str; 5] = ["version", "log_level", "dock", "stack", "items"];
+const SECTIONS: [&str; 6] = ["version", "log_level", "theme", "dock", "stack", "items"];
 
 #[derive(Debug, PartialEq)]
 pub enum LoadIssue {
@@ -116,6 +116,7 @@ fn describe(issue: &LoadIssue) -> String {
 struct RawConfig {
     version: Option<Value>,
     log_level: Option<Value>,
+    theme: Option<Value>,
     dock: Option<Value>,
     stack: Option<Value>,
     items: Option<Vec<Value>>,
@@ -274,6 +275,7 @@ fn build(value: Value, issues: &mut Vec<LoadIssue>) -> Result<Config, serde_json
     Ok(Config {
         version: section(raw.version, "version", defaults.version, issues),
         log_level: section(raw.log_level, "log_level", defaults.log_level, issues),
+        theme: section(raw.theme, "theme", defaults.theme, issues),
         dock: section(raw.dock, "dock", defaults.dock, issues),
         stack: section(raw.stack, "stack", defaults.stack, issues),
         items: match raw.items {
@@ -357,7 +359,7 @@ fn unix_seconds() -> u64 {
 #[cfg(test)]
 mod tests {
     use super::*;
-    use crate::model::config::{Edge, LogLevel, StackSettings};
+    use crate::model::config::{Edge, LogLevel, StackSettings, ThemeMode};
     use crate::model::dock_item::{FolderOpenMode, IconSource, ItemId, ItemTarget};
 
     #[test]
@@ -450,6 +452,119 @@ mod tests {
         assert!(outcome.issues.is_empty());
         assert!(!outcome.should_save);
         assert!(backups(&directory).is_empty());
+    }
+
+    #[test]
+    fn a_config_written_before_themes_existed_loads_unchanged_following_the_system() {
+        let directory = tempfile::tempdir().unwrap();
+        let path = config_in(&directory);
+        fs::write(
+            &path,
+            r#"{ "version": 1, "log_level": "info", "dock": { "edge": "top" }, "items": [] }"#,
+        )
+        .unwrap();
+
+        let outcome = load(&path);
+        assert_eq!(outcome.config.theme, ThemeMode::System);
+        assert_eq!(outcome.config.dock.edge, Edge::Top);
+        assert!(outcome.issues.is_empty());
+        assert!(!outcome.should_save);
+        assert!(backups(&directory).is_empty());
+    }
+
+    #[test]
+    fn a_saved_theme_is_written_and_loads_back() {
+        let directory = tempfile::tempdir().unwrap();
+        let path = config_in(&directory);
+        let mut config = Config::default();
+        config.items.truncate(1);
+        config.theme = ThemeMode::Dark;
+        save(&path, &config).unwrap();
+
+        assert!(
+            fs::read_to_string(&path)
+                .unwrap()
+                .contains("\"theme\": \"dark\"")
+        );
+        let outcome = load(&path);
+        assert_eq!(outcome.config, config);
+        assert!(outcome.issues.is_empty());
+    }
+
+    #[test]
+    fn an_unknown_theme_is_reset_alone_and_the_original_is_kept() {
+        let directory = tempfile::tempdir().unwrap();
+        let path = config_in(&directory);
+        let original = r#"{ "theme": "sepia", "dock": { "edge": "right" }, "items": [] }"#;
+        fs::write(&path, original).unwrap();
+
+        let outcome = load(&path);
+        assert_eq!(outcome.config.theme, ThemeMode::System);
+        assert_eq!(outcome.config.dock.edge, Edge::Right);
+        assert!(matches!(
+            outcome.issues.as_slice(),
+            [LoadIssue::SectionReset {
+                section: "theme",
+                ..
+            }]
+        ));
+        assert!(outcome.should_save);
+        assert_eq!(
+            fs::read_to_string(outcome.backup.unwrap()).unwrap(),
+            original
+        );
+    }
+
+    #[test]
+    fn a_file_holding_only_a_theme_is_a_config_and_an_unknown_theme_is_rejected_on_import() {
+        let imported = import_text(r#"{ "theme": "light" }"#).unwrap();
+        assert_eq!(imported.config.theme, ThemeMode::Light);
+        assert!(imported.adjusted.is_empty());
+
+        let error = rejected(r#"{ "theme": "sepia", "items": [] }"#);
+        assert!(matches!(
+            &error,
+            ImportError::Invalid { problems }
+                if matches!(problems.as_slice(), [LoadIssue::SectionReset { section: "theme", .. }])
+        ));
+    }
+
+    #[test]
+    fn a_config_written_before_frames_existed_loads_unchanged_and_unframed() {
+        let directory = tempfile::tempdir().unwrap();
+        let path = config_in(&directory);
+        fs::write(
+            &path,
+            r#"{ "version": 1, "dock": { "edge": "top", "icon_size": 40 }, "items": [] }"#,
+        )
+        .unwrap();
+
+        let outcome = load(&path);
+        assert!(!outcome.config.dock.framed);
+        assert_eq!(outcome.config.dock.edge, Edge::Top);
+        assert_eq!(outcome.config.dock.icon_size, 40);
+        assert!(outcome.issues.is_empty());
+        assert!(!outcome.should_save);
+        assert!(backups(&directory).is_empty());
+    }
+
+    #[test]
+    fn a_saved_frame_is_written_and_loads_back() {
+        let directory = tempfile::tempdir().unwrap();
+        let path = config_in(&directory);
+        let mut config = Config::default();
+        config.items.truncate(1);
+        config.dock.framed = true;
+        save(&path, &config).unwrap();
+
+        assert!(
+            fs::read_to_string(&path)
+                .unwrap()
+                .contains("\"framed\": true")
+        );
+        let outcome = load(&path);
+        assert_eq!(outcome.config, config);
+        assert!(outcome.issues.is_empty());
     }
 
     #[test]
@@ -1027,7 +1142,7 @@ mod tests {
     #[test]
     fn unknown_fields_are_ignored_and_missing_ones_take_their_defaults() {
         let imported = import_text(
-            r#"{ "theme": "mauve", "dock": { "edge": "left", "glow": true },
+            r#"{ "skin": "mauve", "dock": { "edge": "left", "glow": true },
                  "items": [ { "id": 9, "label": "A", "color": "red",
                               "target": { "kind": "file", "path": "C:\\a.txt", "extra": 1 } } ] }"#,
         )

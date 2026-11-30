@@ -12,5 +12,6 @@ mod settings;
 mod settings_form;
 mod stack;
 pub mod startup;
+mod theme;
 mod view;
 mod visibility;

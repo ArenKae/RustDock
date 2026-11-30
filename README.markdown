@@ -16,7 +16,7 @@
 <p align="center">
   <img src="assets/hero.png" width="800" alt="The RustDock dock with its icons, one of them hovered, and the folder stack it opens">
   <br>
-  <sub><i>The dock and a folder stack, rendered from the interface code with placeholder icons. Your own programs show their real Windows icons.</i></sub>
+  <sub><i>The dock (with its optional frame switched on) and a folder stack, rendered from the interface code with placeholder icons. Your own programs show their real Windows icons.</i></sub>
 </p>
 
 <p align="center">
@@ -53,7 +53,7 @@ It stays out of your way. By default the dock rests behind your windows and rise
 - **Real icons, or yours** — Windows icons are extracted once and cached; custom icons can be PNG or ICO. The Recycle Bin can show a different icon when it is empty and when it is full, and offers "Empty Recycle Bin…" in its menu.
 - **Stays out of the way** — three behaviors: *raise on hover* (the default), *auto-hide* and *always on top*. A fullscreen app or game on the dock's monitor makes it step aside.
 - **Any monitor, any edge** — choose the monitor, the edge, the alignment, offsets and margins. Per-monitor DPI is handled, and if the monitor goes away the dock moves to the primary one and comes back when it returns.
-- **Basic customisation, applied live** — icon size, spacing, separators, hover labels, folder stack size and name lines. The settings window follows your Windows light or dark theme.
+- **Basic customisation, applied live** — icon size, spacing, separators, hover labels, an optional frame behind the icons, folder stack size and name lines. The settings window and the frame follow your Windows light or dark theme, or stay light or dark if you choose.
 - **Tray icon and startup** — a notification-area icon opens the settings or quits; a "Start with Windows" switch registers the dock for sign-in.
 - **A configuration you own** — one JSON file, export and import from the settings window, and a damaged file is set aside instead of crashing the dock.
 

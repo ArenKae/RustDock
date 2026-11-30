@@ -21,6 +21,7 @@ pub const STACK_NAME_LINES_RANGE: RangeInclusive<u32> = 1..=5;
 pub struct Config {
     pub version: u32,
     pub log_level: LogLevel,
+    pub theme: ThemeMode,
     pub dock: DockSettings,
     pub stack: StackSettings,
     pub items: Vec<DockItem>,
@@ -31,6 +32,7 @@ impl Default for Config {
         Self {
             version: CONFIG_VERSION,
             log_level: LogLevel::default(),
+            theme: ThemeMode::default(),
             dock: DockSettings::default(),
             stack: StackSettings::default(),
             items: default_items(),
@@ -49,6 +51,25 @@ pub enum LogLevel {
     Trace,
 }
 
+#[derive(Clone, Copy, Debug, Default, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(rename_all = "snake_case")]
+pub enum ThemeMode {
+    #[default]
+    System,
+    Light,
+    Dark,
+}
+
+impl ThemeMode {
+    pub fn forced_dark(self) -> Option<bool> {
+        match self {
+            Self::System => None,
+            Self::Light => Some(false),
+            Self::Dark => Some(true),
+        }
+    }
+}
+
 #[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize)]
 #[serde(default)]
 pub struct DockSettings {
@@ -65,6 +86,7 @@ pub struct DockSettings {
     pub lower_delay_ms: u32,
     pub trigger_thickness: u32,
     pub labels: LabelMode,
+    pub framed: bool,
 }
 
 impl Default for DockSettings {
@@ -83,6 +105,7 @@ impl Default for DockSettings {
             lower_delay_ms: 200,
             trigger_thickness: 2,
             labels: LabelMode::Hover,
+            framed: false,
         }
     }
 }
@@ -441,6 +464,7 @@ mod tests {
         let config = Config::default();
         assert_eq!(config.version, CONFIG_VERSION);
         assert_eq!(config.log_level, LogLevel::Info);
+        assert_eq!(config.theme, ThemeMode::System);
         assert_eq!(config.dock.monitor, None);
         assert_eq!(config.dock.edge, Edge::Bottom);
         assert_eq!(config.dock.alignment, Alignment::Center);
@@ -451,6 +475,7 @@ mod tests {
         assert_eq!(config.dock.lower_delay_ms, 200);
         assert_eq!(config.dock.trigger_thickness, 2);
         assert_eq!(config.dock.labels, LabelMode::Hover);
+        assert!(!config.dock.framed);
         assert_eq!(
             config.stack,
             StackSettings {
@@ -481,6 +506,65 @@ mod tests {
         let json = serde_json::to_string_pretty(&config).unwrap();
         assert!(json.contains("\"name_lines\": 3"));
         assert_eq!(serde_json::from_str::<Config>(&json).unwrap(), config);
+    }
+
+    #[test]
+    fn a_file_without_a_theme_follows_the_system() {
+        let config: Config = serde_json::from_str(r#"{ "dock": { "edge": "left" } }"#).unwrap();
+        assert_eq!(config.theme, ThemeMode::System);
+        let config: Config = serde_json::from_str(DOCUMENTED_CONFIG).unwrap();
+        assert_eq!(config.theme, ThemeMode::System);
+    }
+
+    #[test]
+    fn the_theme_is_stored_by_name_and_survives_a_round_trip() {
+        for (mode, name) in [
+            (ThemeMode::System, "system"),
+            (ThemeMode::Light, "light"),
+            (ThemeMode::Dark, "dark"),
+        ] {
+            let config = Config {
+                theme: mode,
+                ..Config::default()
+            };
+            let json = serde_json::to_string_pretty(&config).unwrap();
+            assert!(json.contains(&format!("\"theme\": \"{name}\"")), "{name}");
+            assert_eq!(serde_json::from_str::<Config>(&json).unwrap().theme, mode);
+        }
+        assert!(serde_json::from_str::<Config>(r#"{ "theme": "sepia" }"#).is_err());
+    }
+
+    #[test]
+    fn only_light_and_dark_force_the_scheme() {
+        assert_eq!(ThemeMode::System.forced_dark(), None);
+        assert_eq!(ThemeMode::Light.forced_dark(), Some(false));
+        assert_eq!(ThemeMode::Dark.forced_dark(), Some(true));
+    }
+
+    #[test]
+    fn a_dock_section_without_a_frame_loads_unframed() {
+        let config: Config = serde_json::from_str(r#"{ "dock": { "edge": "left" } }"#).unwrap();
+        assert!(!config.dock.framed);
+        assert_eq!(config.dock.edge, Edge::Left);
+        let config: Config = serde_json::from_str(DOCUMENTED_CONFIG).unwrap();
+        assert!(!config.dock.framed);
+        let config: Config = serde_json::from_str("{}").unwrap();
+        assert!(!config.dock.framed);
+    }
+
+    #[test]
+    fn the_frame_is_stored_as_a_dock_flag_and_survives_a_round_trip() {
+        for framed in [false, true] {
+            let mut config = Config::default();
+            config.dock.framed = framed;
+            let json = serde_json::to_string_pretty(&config).unwrap();
+            assert!(json.contains(&format!("\"framed\": {framed}")), "{framed}");
+            assert_eq!(
+                serde_json::from_str::<Config>(&json).unwrap().dock.framed,
+                framed
+            );
+        }
+        assert!(serde_json::from_str::<Config>(r#"{ "dock": { "framed": "yes" } }"#).is_err());
     }
 
     #[test]

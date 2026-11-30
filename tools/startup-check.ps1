@@ -3,7 +3,9 @@ param(
     [int] $Monitor = 0,
     [string[]] $Behaviors = @('auto_hide', 'raise_on_hover', 'always_on_top'),
     [int] $Runs = 3,
-    [int] $WatchMilliseconds = 3000
+    [int] $WatchMilliseconds = 3000,
+    [switch] $Framed,
+    [ValidateSet('', 'system', 'light', 'dark')] [string] $Theme = ''
 )
 
 $ErrorActionPreference = 'Stop'
@@ -84,10 +86,13 @@ foreach ($behavior in $Behaviors) {
     $details = [System.Collections.Generic.List[string]]::new()
     for ($run = 1; $run -le $Runs; $run++) {
         $config = Join-Path $work "$behavior-$run.json"
-        @{
+        $settings = @{
             dock  = @{ monitor = @{ device_path = $target.Id; name = $target.Name }; edge = 'bottom'; behavior = $behavior }
             items = @(1..6 | ForEach-Object { @{ id = $_; label = "Item $_"; target = @{ kind = 'executable'; path = '%SystemRoot%\notepad.exe' } } })
-        } | ConvertTo-Json -Depth 8 | Set-Content -LiteralPath $config
+        }
+        if ($Framed) { $settings.dock.framed = $true }
+        if ($Theme) { $settings.theme = $Theme }
+        $settings | ConvertTo-Json -Depth 8 | Set-Content -LiteralPath $config
         $log = Join-Path $work "$behavior-$run.log"
         $process = Start-Process -FilePath $copy -ArgumentList @('--config', $config) -NoNewWindow -PassThru -RedirectStandardOutput $log -RedirectStandardError "$log.err"
         try {

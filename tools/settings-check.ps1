@@ -29,6 +29,11 @@ $VK_UP = 0x26
 $VK_DOWN = 0x28
 $EDGES = @('Bottom', 'Top', 'Left', 'Right')
 $LABEL_MODES = @('On hover', 'Never')
+$THEME_MODES = @('System', 'Light', 'Dark')
+$PLATE_DARK = 0x1f
+$PLATE_LIGHT = 0xf3
+$PLATE_TOLERANCE = 3
+$TITLE_BAR_HEIGHT = 31
 $VK_TAB = 0x09
 $VK_RETURN = 0x0D
 $VK_CONTROL = 0x11
@@ -110,6 +115,63 @@ function Save-Window([IntPtr] $Window, [string] $Name) {
     }
 }
 
+function Get-WindowsAppsLight {
+    try {
+        [int](Get-ItemPropertyValue -LiteralPath 'HKCU:\Software\Microsoft\Windows\CurrentVersion\Themes\Personalize' -Name 'AppsUseLightTheme') -ne 0
+    }
+    catch { $true }
+}
+
+function Get-RegionLuma([int] $Left, [int] $Top, [int] $Width, [int] $Height) {
+    $bitmap = [System.Drawing.Bitmap]::new($Width, $Height)
+    $graphics = [System.Drawing.Graphics]::FromImage($bitmap)
+    try {
+        $graphics.CopyFromScreen($Left, $Top, 0, 0, $bitmap.Size)
+        $sum = 0.0
+        $count = 0
+        for ($y = 0; $y -lt $Height; $y += 5) {
+            for ($x = 0; $x -lt $Width; $x += 5) {
+                $pixel = $bitmap.GetPixel($x, $y)
+                $sum += (0.2126 * $pixel.R + 0.7152 * $pixel.G + 0.0722 * $pixel.B) / 255
+                $count++
+            }
+        }
+        [math]::Round($sum / $count, 3)
+    }
+    finally {
+        $graphics.Dispose()
+        $bitmap.Dispose()
+    }
+}
+
+function Get-ScreenPixel([int] $X, [int] $Y) {
+    $bitmap = [System.Drawing.Bitmap]::new(1, 1)
+    $graphics = [System.Drawing.Graphics]::FromImage($bitmap)
+    try {
+        $graphics.CopyFromScreen($X, $Y, 0, 0, $bitmap.Size)
+        $bitmap.GetPixel(0, 0)
+    }
+    finally {
+        $graphics.Dispose()
+        $bitmap.Dispose()
+    }
+}
+
+function Get-WindowTone([IntPtr] $Window) {
+    $rect = Get-Rect $Window
+    $width = $rect.Right - $rect.Left
+    $height = $rect.Bottom - $rect.Top
+    $bar = [int]([TestNative]::GetDpiForWindow($Window) / 96 * $TITLE_BAR_HEIGHT)
+    [pscustomobject]@{
+        Page = Get-RegionLuma ($rect.Left + [int]($width * 0.1)) ($rect.Top + $bar + 10) ([int]($width * 0.8)) ($height - $bar - 40)
+        Bar  = Get-RegionLuma ($rect.Left + [int]($width * 0.6)) ($rect.Top + 4) ([int]($width * 0.22)) ($bar - 10)
+    }
+}
+
+function Test-PlateColor($Pixel, [int] $Level) {
+    [math]::Abs($Pixel.R - $Level) -le $PLATE_TOLERANCE -and [math]::Abs($Pixel.G - $Level) -le $PLATE_TOLERANCE -and [math]::Abs($Pixel.B - $Level) -le $PLATE_TOLERANCE
+}
+
 function Get-ProcessWindow([string] $Title) {
     $window = [TestNative]::FindProcessWindow([uint32]$rustdock.Id, '', $Title)
     if ($window -ne [IntPtr]::Zero -and [TestNative]::IsWindowVisible($window)) { $window } else { $null }
@@ -131,6 +193,12 @@ function Move-PointerAway {
 
 function Type-Number($Root, [IntPtr] $Window, [string] $Name, [string] $Digits, [byte] $CommitKey) {
     $field = Find-Element $Root $Name 'Spinner'
+    if (-not $field) { return $false }
+    $visibleBottom = (Get-Rect $Window).Bottom - [int](16 * [TestNative]::GetDpiForWindow($Window) / 96)
+    for ($attempt = 0; $attempt -lt 5 -and $field.Current.BoundingRectangle.Bottom -gt $visibleBottom; $attempt++) {
+        Scroll-Page $Window -1
+        $field = Find-Element $Root $Name 'Spinner'
+    }
     if (-not $field) { return $false }
     $box = $field.Current.BoundingRectangle
     $x = [int]($box.X + 40)
@@ -296,6 +364,63 @@ function Click-Tile([int] $TileIndex, [string] $What) {
     }
     [TestNative]::Click($point.X, $point.Y)
     $true
+}
+
+function Show-Dock {
+    $rect = Get-Rect $dock
+    $point = Get-TilePoint 0
+    $triggerY = if ($rect.Top -le $workArea.Top + 2) { $screenBounds.Top } else { $screenBounds.Bottom - 1 }
+    [TestNative]::MovePointer($point.X, $triggerY)
+    [bool](Wait-Until { [TestNative]::RootWindowAt($point.X, $point.Y) -eq $dock } 2)
+}
+
+function Test-DockPlate([string] $What, [string] $Tone, [string] $Shot) {
+    if (-not (Show-Dock)) {
+        Add-Check "the dock comes up under the pointer ($What)" $false 'plate check skipped'
+        Move-PointerAway
+        return
+    }
+    Start-Sleep -Milliseconds 300
+    $rect = Get-Rect $dock
+    $corners = @((Get-ScreenPixel ($rect.Left + 3) ($rect.Top + 3)), (Get-ScreenPixel ($rect.Right - 4) ($rect.Bottom - 4)))
+    $shown = ($corners | ForEach-Object { '#{0:x2}{1:x2}{2:x2}' -f $_.R, $_.G, $_.B }) -join ' '
+    $dark = @($corners | Where-Object { Test-PlateColor $_ $PLATE_DARK }).Count -eq 2
+    $light = @($corners | Where-Object { Test-PlateColor $_ $PLATE_LIGHT }).Count -eq 2
+    $expected = switch ($Tone) {
+        'dark' { $dark -and -not $light }
+        'light' { $light -and -not $dark }
+        default { -not $dark -and -not $light }
+    }
+    $name = if ($Tone -eq 'none') { "the dock draws no plate ($What)" } else { "the dock plate is $Tone ($What)" }
+    Add-Check $name $expected "corners=$shown"
+    Save-Window $dock $Shot
+    Move-PointerAway
+    Start-Sleep -Milliseconds $LOWER_WAIT_MS
+}
+
+function Test-SettingsTheme($Root, [IntPtr] $Window, [string] $Choice, [string] $Tone, [string] $Shot) {
+    [void](Select-Choice $Root $Window 'Theme' $THEME_MODES $Choice)
+    $mode = $Choice.ToLower()
+    Add-Check "Theme $Choice is saved" (Wait-Config { param($c) $c.theme -eq $mode })
+    Start-Sleep -Milliseconds 800
+    $look = Get-WindowTone $Window
+    $pageTone = if ($look.Page -gt 0.5) { 'light' } else { 'dark' }
+    Add-Check "the settings page is $Tone with Theme $Choice" ($pageTone -eq $Tone) "page_luma=$($look.Page)"
+    Write-Host "    active title bar with Theme ${Choice}: luma=$($look.Bar) (Windows shows its accent color here when title bars are colored)"
+    Save-Window $Window $Shot
+    $menu = Open-Menu 0 "inactive title bar, Theme $Choice"
+    if (-not $menu) { return }
+    Start-Sleep -Milliseconds 700
+    $inactive = Get-WindowTone $Window
+    $barTone = if ($inactive.Bar -gt 0.5) { 'light' } else { 'dark' }
+    Add-Check "the inactive title bar is $Tone with Theme $Choice" ($barTone -eq $Tone) "bar_luma=$($inactive.Bar)"
+    Move-PointerAway
+    Start-Sleep -Milliseconds 300
+    if ([TestNative]::GetForegroundWindow() -eq $menu) {
+        [TestNative]::TypeKey($VK_ESCAPE)
+    }
+    [void](Wait-Until { -not (Get-ProcessWindow 'RustDock Menu') } 3)
+    Start-Sleep -Milliseconds $LOWER_WAIT_MS
 }
 
 function Test-StackNameLines([int] $Lines, [int] $TileIndex) {
@@ -519,6 +644,8 @@ $config = Join-Path $work 'config.json'
 } | ConvertTo-Json -Depth 8 | Set-Content -LiteralPath $config
 $log = Join-Path $work 'rustdock.log'
 
+$windowsLight = Get-WindowsAppsLight
+$finalTheme = if ($windowsLight) { 'dark' } else { 'light' }
 $cursor = [TestNative+POINT]::new()
 [void][TestNative]::GetCursorPos([ref] $cursor)
 $rustdock = $null
@@ -794,6 +921,34 @@ try {
         [void](Select-Choice $root $settings 'Edge' $EDGES 'Top')
         Add-Check 'the dock moves to the new edge' ((Wait-Config { param($c) $c.dock.edge -eq 'top' }) -and [bool](Wait-Until { (Get-Rect $dock).Top -eq $workArea.Top } 3)) "dock_top=$((Get-Rect $dock).Top) work_top=$($workArea.Top)"
 
+        Write-Host '-- appearance'
+        $windowsChoice = if ($windowsLight) { 'Light' } else { 'Dark' }
+        $oppositeChoice = if ($windowsLight) { 'Dark' } else { 'Light' }
+        $windowsTone = $windowsChoice.ToLower()
+        $oppositeTone = $oppositeChoice.ToLower()
+        Write-Host "    Windows app mode: $windowsTone, the forced theme to look at: $oppositeTone"
+        $themeValue = Get-Value (Find-Element $root 'Theme' 'ComboBox')
+        $frameSwitch = Get-Pattern (Find-Element $root 'Dock frame' 'Button') ([System.Windows.Automation.TogglePattern]::Pattern)
+        Add-Check 'the theme starts on System and the dock frame starts off' ($themeValue -eq 'System' -and $frameSwitch -and $frameSwitch.Current.ToggleState -eq 'Off') "theme=$themeValue frame=$(if ($frameSwitch) { $frameSwitch.Current.ToggleState })"
+        $look = Get-WindowTone $settings
+        Add-Check 'the settings page follows Windows with Theme System' (($(if ($look.Page -gt 0.5) { 'light' } else { 'dark' }) -eq $windowsTone)) "page_luma=$($look.Page)"
+        Write-Host "    title bar with Theme System: luma=$($look.Bar)"
+        Test-DockPlate 'frame off' 'none' 'dock-unframed'
+        Test-SettingsTheme $root $settings $windowsChoice $windowsTone "settings-theme-$windowsTone"
+        Test-SettingsTheme $root $settings $oppositeChoice $oppositeTone "settings-theme-$oppositeTone-forced"
+        $unframedRect = Get-Rect $dock
+        [void](Invoke-Element (Find-Element $root 'Dock frame' 'Button') $settings 'the Dock frame switch')
+        Add-Check 'the dock frame is saved' (Wait-Config { param($c) $c.dock.framed -eq $true })
+        Test-DockPlate "frame on, Theme $oppositeChoice" $oppositeTone "dock-frame-$oppositeTone"
+        Test-SettingsTheme $root $settings $windowsChoice $windowsTone "settings-theme-$windowsTone-framed"
+        Test-DockPlate "frame on, Theme $windowsChoice" $windowsTone "dock-frame-$windowsTone"
+        Test-SettingsTheme $root $settings 'System' $windowsTone 'settings-theme-system-framed'
+        Test-DockPlate 'frame on, Theme System' $windowsTone 'dock-frame-system'
+        Test-SettingsTheme $root $settings $oppositeChoice $oppositeTone "settings-theme-$oppositeTone-final"
+        Test-DockPlate "frame on, Theme $oppositeChoice again" $oppositeTone "dock-frame-$oppositeTone-final"
+        $framedRect = Get-Rect $dock
+        Add-Check 'the frame changes nothing about the dock window rectangle' ($framedRect.Left -eq $unframedRect.Left -and $framedRect.Top -eq $unframedRect.Top -and $framedRect.Right -eq $unframedRect.Right -and $framedRect.Bottom -eq $unframedRect.Bottom) ("unframed={0},{1}-{2},{3} framed={4},{5}-{6},{7}" -f $unframedRect.Left, $unframedRect.Top, $unframedRect.Right, $unframedRect.Bottom, $framedRect.Left, $framedRect.Top, $framedRect.Right, $framedRect.Bottom)
+
         Write-Host '-- export and import'
         $exportPath = Join-Path $work 'exported config.json'
         $backupPath = Join-Path $work 'config.before-import.json'
@@ -1007,7 +1162,9 @@ try {
     $rect = Get-Rect $dock
     Add-Check 'every edit survived the restart' (
         $saved.dock.edge -eq 'top' -and $saved.dock.icon_size -eq 64 -and $saved.stack.show_hidden -and $saved.stack.name_lines -eq 2 -and $saved.dock.labels -eq 'never' -and
-        $saved.items[0].label -eq 'Editor' -and $saved.items[0].target.args -eq '/A' -and $saved.items.Count -eq 2) "edge=$($saved.dock.edge) icon=$($saved.dock.icon_size) items=$($saved.items.Count)"
+        $saved.items[0].label -eq 'Editor' -and $saved.items[0].target.args -eq '/A' -and $saved.items.Count -eq 2 -and
+        $saved.theme -eq $finalTheme -and $saved.dock.framed -eq $true) "edge=$($saved.dock.edge) icon=$($saved.dock.icon_size) items=$($saved.items.Count) theme=$($saved.theme) framed=$($saved.dock.framed)"
+    Test-DockPlate "restarted with Theme $finalTheme" $finalTheme "dock-frame-restarted-$finalTheme"
     Add-Check 'the restarted dock uses the saved layout' ($rect.Top -eq $workArea.Top -and ($rect.Bottom - $rect.Top) -eq [int][math]::Round($scale * (64 + 2 * $TILE_PADDING + 2 * $DOCK_PADDING))) ("dock={0},{1}-{2},{3}" -f $rect.Left, $rect.Top, $rect.Right, $rect.Bottom)
 }
 catch {

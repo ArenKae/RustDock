@@ -326,6 +326,7 @@ fn forward_dock_window_events(dock: &DockWindow, dispatcher: &Dispatcher<AppEven
             WindowEvent::CursorEntered { .. } => events.post(AppEvent::DockEntered),
             WindowEvent::CursorLeft { .. } => events.post(AppEvent::DockLeft),
             WindowEvent::ScaleFactorChanged { .. } => events.post(AppEvent::ScaleChanged),
+            WindowEvent::ThemeChanged(_) => events.post(AppEvent::SystemThemeChanged),
             WindowEvent::RedrawRequested if !painted.replace(true) => {
                 events.post(AppEvent::DockPainted)
             }

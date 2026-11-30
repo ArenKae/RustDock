@@ -9,6 +9,10 @@ export component DockWindow inherits Window {
     in property <length> dock-padding: 8px;
     in property <length> separator-width: 12px;
     in property <bool> vertical;
+    in property <bool> framed;
+    in property <bool> dark;
+
+    property <bool> light-plate: root.framed ? !root.dark : false;
 
     callback item-activated(int, WindowRect);
     callback item-context(int, length, length);
@@ -19,6 +23,12 @@ export component DockWindow inherits Window {
     title: "RustDock";
     no-frame: true;
     background: transparent;
+
+    Rectangle {
+        width: 100%;
+        height: 100%;
+        background: root.framed ? (root.dark ? #1f1f1f : #f3f3f3) : transparent;
+    }
 
     TouchArea {
         pointer-event(event) => {
@@ -37,6 +47,7 @@ export component DockWindow inherits Window {
             icon-size: root.icon-size;
             tile-padding: root.tile-padding;
             separator-width: root.separator-width;
+            light-plate: root.light-plate;
             vertical: false;
             activated => {
                 root.item-activated(item.id, {
@@ -73,6 +84,7 @@ export component DockWindow inherits Window {
             icon-size: root.icon-size;
             tile-padding: root.tile-padding;
             separator-width: root.separator-width;
+            light-plate: root.light-plate;
             vertical: true;
             activated => {
                 root.item-activated(item.id, {

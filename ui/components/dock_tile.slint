@@ -6,6 +6,7 @@ export component DockTile inherits Rectangle {
     in property <length> tile-padding: 2px;
     in property <length> separator-width: 12px;
     in property <bool> vertical;
+    in property <bool> light-plate;
     callback activated();
     callback context-requested(length, length);
     callback hover-changed(bool);
@@ -13,7 +14,7 @@ export component DockTile inherits Rectangle {
     width: root.item.separator && !root.vertical ? root.separator-width : root.icon-size + 2 * root.tile-padding;
     height: root.item.separator && root.vertical ? root.separator-width : root.icon-size + 2 * root.tile-padding;
     border-radius: (root.icon-size + 2 * root.tile-padding) * 0.14;
-    background: root.item.separator ? transparent : touch.pressed ? #ffffff40 : touch.has-hover ? #ffffff26 : transparent;
+    background: root.item.separator ? transparent : touch.pressed ? (root.light-plate ? #00000026 : #ffffff40) : touch.has-hover ? (root.light-plate ? #0000001a : #ffffff26) : transparent;
 
     touch := TouchArea {
         changed has-hover => {
@@ -39,7 +40,7 @@ export component DockTile inherits Rectangle {
         width: root.vertical ? root.icon-size * 0.7 : 2px;
         height: root.vertical ? 2px : root.icon-size * 0.7;
         border-radius: 1px;
-        background: #ffffff59;
+        background: root.light-plate ? #00000040 : #ffffff59;
     }
 
     if !root.item.separator && root.item.has-icon: Image {

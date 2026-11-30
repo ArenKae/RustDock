@@ -1,7 +1,9 @@
 use std::path::Path;
 
 use super::geometry::{self, Screen};
-use crate::model::config::{Alignment, Behavior, Config, Edge, LabelMode, MonitorPreference};
+use crate::model::config::{
+    Alignment, Behavior, Config, Edge, LabelMode, MonitorPreference, ThemeMode,
+};
 use crate::model::dock_item::{DockItem, FolderOpenMode, IconSource, ItemId, ItemTarget};
 
 pub const EDGES: [(Edge, &str); 4] = [
@@ -22,6 +24,11 @@ pub const BEHAVIORS: [(Behavior, &str); 3] = [
 ];
 pub const LABEL_MODES: [(LabelMode, &str); 2] =
     [(LabelMode::Hover, "On hover"), (LabelMode::Never, "Never")];
+pub const THEME_MODES: [(ThemeMode, &str); 3] = [
+    (ThemeMode::System, "System"),
+    (ThemeMode::Light, "Light"),
+    (ThemeMode::Dark, "Dark"),
+];
 pub const FOLDER_MODES: [(FolderOpenMode, &str); 2] = [
     (FolderOpenMode::Stack, "Stack"),
     (FolderOpenMode::Explorer, "Explorer window"),
@@ -114,6 +121,8 @@ pub struct DockForm {
     pub alignment: usize,
     pub behavior: usize,
     pub labels: usize,
+    pub theme: usize,
+    pub framed: bool,
     pub offset: i32,
     pub margin: i32,
     pub icon_size: i32,
@@ -136,6 +145,8 @@ impl DockForm {
             alignment: index_of(&ALIGNMENTS, dock.alignment),
             behavior: index_of(&BEHAVIORS, dock.behavior),
             labels: index_of(&LABEL_MODES, dock.labels),
+            theme: index_of(&THEME_MODES, config.theme),
+            framed: dock.framed,
             offset: dock.offset,
             margin: dock.margin as i32,
             icon_size: dock.icon_size as i32,
@@ -159,6 +170,7 @@ impl DockForm {
         dock.alignment = value_at(&ALIGNMENTS, self.alignment);
         dock.behavior = value_at(&BEHAVIORS, self.behavior);
         dock.labels = value_at(&LABEL_MODES, self.labels);
+        dock.framed = self.framed;
         dock.offset = self.offset;
         dock.margin = self.margin.max(0) as u32;
         dock.icon_size = self.icon_size.max(0) as u32;
@@ -170,6 +182,7 @@ impl DockForm {
         config.stack.max_items = self.stack_max_items.max(0) as u32;
         config.stack.show_hidden = self.stack_show_hidden;
         config.stack.name_lines = self.stack_name_lines.max(0) as u32;
+        config.theme = value_at(&THEME_MODES, self.theme);
         config.clamp_ranges();
     }
 }
@@ -443,6 +456,8 @@ mod tests {
             alignment: 2,
             behavior: 1,
             labels: 1,
+            theme: 2,
+            framed: true,
             offset: -40,
             margin: 6,
             icon_size: 64,
@@ -461,6 +476,8 @@ mod tests {
         assert_eq!(config.dock.alignment, Alignment::End);
         assert_eq!(config.dock.behavior, Behavior::AutoHide);
         assert_eq!(config.dock.labels, LabelMode::Never);
+        assert_eq!(config.theme, ThemeMode::Dark);
+        assert!(config.dock.framed);
         assert_eq!(
             (
                 config.dock.offset,
@@ -477,6 +494,78 @@ mod tests {
         assert!(config.stack.show_hidden);
         assert_eq!(config.stack.name_lines, 3);
         assert_eq!(DockForm::from_config(&config, &choices), form);
+    }
+
+    #[test]
+    fn the_theme_choices_start_with_the_system_and_map_both_ways() {
+        assert_eq!(names(&THEME_MODES), vec!["System", "Light", "Dark"]);
+        let choices = monitor_choices(&screens(), None);
+        let mut config = Config::default();
+        let form = DockForm::from_config(&config, &choices);
+        assert_eq!(form.theme, 0);
+        for (index, (mode, _)) in THEME_MODES.iter().enumerate() {
+            DockForm {
+                theme: index,
+                ..form.clone()
+            }
+            .apply(&mut config, &choices);
+            assert_eq!(config.theme, *mode);
+            assert_eq!(DockForm::from_config(&config, &choices).theme, index);
+        }
+        DockForm { theme: 99, ..form }.apply(&mut config, &choices);
+        assert_eq!(config.theme, ThemeMode::System);
+    }
+
+    #[test]
+    fn changing_the_theme_touches_nothing_else() {
+        let choices = monitor_choices(&screens(), None);
+        let mut config = Config::default();
+        let before = config.clone();
+        DockForm {
+            theme: 1,
+            ..DockForm::from_config(&config, &choices)
+        }
+        .apply(&mut config, &choices);
+        assert_eq!(config.theme, ThemeMode::Light);
+        assert_eq!(
+            Config {
+                theme: ThemeMode::System,
+                ..config
+            },
+            before
+        );
+    }
+
+    #[test]
+    fn the_frame_switch_starts_off_and_maps_both_ways() {
+        let choices = monitor_choices(&screens(), None);
+        let mut config = Config::default();
+        let form = DockForm::from_config(&config, &choices);
+        assert!(!form.framed);
+        DockForm {
+            framed: true,
+            ..form.clone()
+        }
+        .apply(&mut config, &choices);
+        assert!(config.dock.framed);
+        assert!(DockForm::from_config(&config, &choices).framed);
+        form.apply(&mut config, &choices);
+        assert!(!config.dock.framed);
+    }
+
+    #[test]
+    fn switching_the_frame_on_touches_nothing_else() {
+        let choices = monitor_choices(&screens(), None);
+        let mut config = Config::default();
+        let before = config.clone();
+        DockForm {
+            framed: true,
+            ..DockForm::from_config(&config, &choices)
+        }
+        .apply(&mut config, &choices);
+        assert!(config.dock.framed);
+        config.dock.framed = false;
+        assert_eq!(config, before);
     }
 
     #[test]

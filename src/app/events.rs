@@ -49,6 +49,7 @@ pub enum SettingsEvent {
     ExportConfig,
     ImportConfig,
     AutostartChanged,
+    SystemThemeChanged,
 }
 
 #[derive(Clone, Copy, Debug, PartialEq)]
@@ -83,6 +84,7 @@ pub enum AppEvent {
     DisplayChanged,
     WorkAreaChanged,
     ScaleChanged,
+    SystemThemeChanged,
     RecycleBinChanged,
     VerifyPlacement,
     ItemActivated {

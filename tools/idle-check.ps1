@@ -3,7 +3,9 @@ param(
     [int] $Monitor = 0,
     [string] $Behavior = 'raise_on_hover',
     [int] $SettleSeconds = 10,
-    [int] $Seconds = 60
+    [int] $Seconds = 60,
+    [switch] $Framed,
+    [ValidateSet('', 'system', 'light', 'dark')] [string] $Theme = ''
 )
 
 $ErrorActionPreference = 'Stop'
@@ -18,8 +20,10 @@ if (-not ($monitorLine -match 'name="([^"]*)" .* id=(.+)$')) {
     throw "monitor index $Monitor not found"
 }
 $config = Join-Path $work 'config.json'
-@{ dock = @{ monitor = @{ device_path = $Matches[2]; name = $Matches[1] }; behavior = $Behavior } } |
-    ConvertTo-Json -Depth 8 | Set-Content -LiteralPath $config
+$settings = @{ dock = @{ monitor = @{ device_path = $Matches[2]; name = $Matches[1] }; behavior = $Behavior } }
+if ($Framed) { $settings.dock.framed = $true }
+if ($Theme) { $settings.theme = $Theme }
+$settings | ConvertTo-Json -Depth 8 | Set-Content -LiteralPath $config
 
 $log = Join-Path $work 'rustdock.log'
 $rustdock = Start-Process -FilePath $Exe -ArgumentList @('--config', $config) -NoNewWindow -PassThru `

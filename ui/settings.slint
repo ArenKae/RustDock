@@ -59,12 +59,15 @@ export component SettingsWindow inherits Window {
     in property <[string]> alignment-names;
     in property <[string]> behavior-names;
     in property <[string]> label-mode-names;
+    in property <[string]> theme-names;
     in property <string> edge-hint;
     in-out property <int> monitor-index;
     in-out property <int> edge-index;
     in-out property <int> alignment-index;
     in-out property <int> behavior-index;
     in-out property <int> label-mode-index;
+    in-out property <int> theme-index;
+    in-out property <bool> framed;
     in-out property <int> offset;
     in-out property <int> margin;
     in-out property <int> icon-size;
@@ -93,6 +96,10 @@ export component SettingsWindow inherits Window {
     callback autostart-changed();
     callback export-config();
     callback import-config();
+
+    public function use-dark(is-dark: bool) {
+        Palette.color-scheme = is-dark ? ColorScheme.dark : ColorScheme.light;
+    }
 
     public function commit-numbers() {
         offset-field.commit();
@@ -499,6 +506,32 @@ export component SettingsWindow inherits Window {
                                 model: root.label-mode-names;
                                 current-index <=> root.label-mode-index;
                                 selected => {
+                                    root.dock-changed();
+                                }
+                            }
+                        }
+
+                        SettingRow {
+                            label: "Theme";
+                            help: "Colors of this settings window and of the dock frame. System follows the Windows app mode and changes with it. Light and Dark keep them in that mode whatever Windows uses. The icons, menus and labels keep their own look.";
+                            ComboBox {
+                                width: Metrics.choice-width;
+                                accessible-label: "Theme";
+                                model: root.theme-names;
+                                current-index <=> root.theme-index;
+                                selected => {
+                                    root.dock-changed();
+                                }
+                            }
+                        }
+
+                        SettingRow {
+                            label: "Dock frame";
+                            help: "Draws a solid plate behind the icons, covering the whole dock. The plate is dark in the dark theme and light in the light theme, following the Theme setting. Off: the icons sit directly on the desktop.";
+                            Switch {
+                                accessible-label: "Dock frame";
+                                checked <=> root.framed;
+                                toggled => {
                                     root.dock-changed();
                                 }
                             }
