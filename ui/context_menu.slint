@@ -1,0 +1,95 @@
+import { MenuEntryView } from "types.slint";
+import { Icons } from "icons.slint";
+
+export component ContextMenuWindow inherits Window {
+    in property <[MenuEntryView]> entries;
+    in property <length> row-height: 32px;
+    in property <length> menu-padding: 6px;
+    in-out property <int> highlighted: -1;
+
+    callback chosen(int);
+    callback dismissed();
+
+    title: "RustDock Menu";
+    no-frame: true;
+    background: transparent;
+    forward-focus: keys;
+
+    keys := FocusScope {
+        key-pressed(event) => {
+            if (event.text == Key.Escape) {
+                root.dismissed();
+                return accept;
+            }
+            if (event.text == Key.DownArrow) {
+                root.highlighted = Math.mod(root.highlighted + 1, root.entries.length);
+                return accept;
+            }
+            if (event.text == Key.UpArrow) {
+                root.highlighted = root.highlighted <= 0 ? root.entries.length - 1 : root.highlighted - 1;
+                return accept;
+            }
+            if (event.text == Key.Return && root.highlighted >= 0) {
+                if root.entries[root.highlighted].enabled {
+                    root.chosen(root.highlighted);
+                }
+                return accept;
+            }
+            return reject;
+        }
+    }
+
+    Rectangle {
+        width: parent.width;
+        height: parent.height;
+        border-radius: 8px;
+        background: #1e2227;
+        border-width: 1px;
+        border-color: #ffffff24;
+    }
+
+    for entry[index] in root.entries: Rectangle {
+        x: root.menu-padding;
+        y: root.menu-padding + index * root.row-height;
+        width: parent.width - 2 * root.menu-padding;
+        height: root.row-height;
+        border-radius: 6px;
+        background: !entry.enabled ? transparent : touch.pressed ? #ffffff30 : touch.has-hover || root.highlighted == index ? #ffffff1c : transparent;
+        opacity: entry.enabled ? 1 : 0.4;
+        accessible-role: button;
+        accessible-label: entry.label;
+        accessible-enabled: entry.enabled;
+        accessible-action-default => {
+            if entry.enabled {
+                root.chosen(index);
+            }
+        }
+
+        touch := TouchArea {
+            enabled: entry.enabled;
+            clicked => {
+                root.chosen(index);
+            }
+        }
+
+        Image {
+            x: 10px;
+            y: (parent.height - self.height) / 2;
+            width: 18px;
+            height: 18px;
+            source: Icons.menu(entry.icon);
+            colorize: entry.destructive ? #ff8a80 : #f2f2f2;
+        }
+
+        Text {
+            x: 38px;
+            width: parent.width - 48px;
+            height: parent.height;
+            text: entry.label;
+            color: entry.destructive ? #ff8a80 : #f2f2f2;
+            font-size: 13px;
+            vertical-alignment: center;
+            overflow: elide;
+        }
+    }
+}

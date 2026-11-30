@@ -1,0 +1,149 @@
+export struct BenchItem {
+    icon: image,
+    label: string,
+}
+
+export struct StackEntry {
+    icon: image,
+    name: string,
+}
+
+component Tile inherits Rectangle {
+    in property <image> icon;
+    in property <string> label;
+    in property <length> icon-size: 48px;
+    in property <bool> always-show-label;
+    in property <bool> force-hover;
+    callback clicked();
+
+    property <bool> hovered: touch.has-hover || root.force-hover;
+
+    width: root.icon-size + 16px;
+    height: root.icon-size + 32px;
+    border-radius: 8px;
+    background: root.hovered ? #ffffff30 : transparent;
+
+    touch := TouchArea {
+        clicked => {
+            root.clicked();
+        }
+    }
+
+    Image {
+        x: (parent.width - root.icon-size) / 2;
+        y: 6px;
+        width: root.icon-size;
+        height: root.icon-size;
+        source: root.icon;
+        image-fit: contain;
+    }
+
+    if root.always-show-label || root.hovered: Text {
+        x: 2px;
+        y: root.icon-size + 9px;
+        width: parent.width - 4px;
+        height: 18px;
+        text: root.label;
+        color: #f2f2f2;
+        font-size: 11px;
+        horizontal-alignment: center;
+        vertical-alignment: center;
+        overflow: elide;
+    }
+}
+
+export component DockWindow inherits Window {
+    in property <[BenchItem]> items;
+    in property <bool> translucent;
+    in property <length> icon-size: 48px;
+    in property <int> forced-hover-index: -1;
+    callback item-clicked(int);
+
+    title: "ui-bench dock";
+    no-frame: true;
+    background: root.translucent ? transparent : #1e2227;
+
+    Rectangle {
+        width: parent.width;
+        height: parent.height;
+        background: root.translucent ? #1e2227c0 : transparent;
+        border-radius: root.translucent ? 14px : 0px;
+    }
+
+    HorizontalLayout {
+        padding: 8px;
+        spacing: 4px;
+
+        for item[index] in root.items: Tile {
+            icon: item.icon;
+            label: item.label;
+            icon-size: root.icon-size;
+            force-hover: index == root.forced-hover-index;
+            clicked => {
+                root.item-clicked(index);
+            }
+        }
+    }
+}
+
+export component StackWindow inherits Window {
+    in property <[StackEntry]> entries;
+    in property <string> heading;
+    in property <bool> translucent;
+    in property <length> icon-size: 48px;
+    in property <int> columns: 8;
+
+    property <length> cell-width: root.icon-size + 40px;
+    property <length> cell-height: root.icon-size + 34px;
+    property <int> rows: Math.ceil(root.entries.length / root.columns);
+
+    title: "ui-bench stack";
+    no-frame: true;
+    width: root.columns * root.cell-width + 24px;
+    height: root.rows * root.cell-height + 56px;
+    background: root.translucent ? transparent : #1e2227;
+
+    Rectangle {
+        width: parent.width;
+        height: parent.height;
+        background: root.translucent ? #1e2227c0 : transparent;
+        border-radius: root.translucent ? 12px : 0px;
+    }
+
+    Text {
+        x: 16px;
+        y: 10px;
+        width: parent.width - 32px;
+        height: 24px;
+        text: root.heading;
+        color: #ffffff;
+        font-size: 14px;
+        font-weight: 600;
+        vertical-alignment: center;
+    }
+
+    for entry[index] in root.entries: Tile {
+        x: 12px + Math.mod(index, root.columns) * root.cell-width;
+        y: 44px + Math.floor(index / root.columns) * root.cell-height;
+        width: root.cell-width;
+        height: root.cell-height;
+        icon: entry.icon;
+        label: entry.name;
+        icon-size: root.icon-size;
+        always-show-label: true;
+    }
+}
+
+export component BackdropWindow inherits Window {
+    in property <image> pattern;
+
+    title: "ui-bench backdrop";
+    no-frame: true;
+
+    Image {
+        width: parent.width;
+        height: parent.height;
+        source: root.pattern;
+        image-fit: fill;
+    }
+}

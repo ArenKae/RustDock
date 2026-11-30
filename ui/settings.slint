@@ -1,0 +1,1187 @@
+import { Button, ComboBox, LineEdit, ListView, Palette, ScrollView, Switch } from "std-widgets.slint";
+import { BrandBadge, BrandWordmark } from "components/brand.slint";
+import { NumberField, NumberRange } from "components/number_field.slint";
+import {
+    FocusRequestEdit,
+    Glyph,
+    HelpBadge,
+    HelpOverlay,
+    HelpTip,
+    ItemIcon,
+    ItemRow,
+    Metrics,
+    NavItem,
+    PageHeader,
+    ScrollColumn,
+    SettingRow,
+    SettingsCard,
+    StateIcon,
+} from "components/settings_parts.slint";
+import { Icons } from "icons.slint";
+import { DockItemView } from "types.slint";
+
+export { NumberRange }
+
+component EditorField inherits VerticalLayout {
+    in property <string> label;
+    in property <string> help;
+
+    spacing: 4px;
+
+    HorizontalLayout {
+        alignment: start;
+        spacing: 6px;
+
+        Text {
+            text: root.label;
+            color: Palette.foreground;
+            vertical-alignment: center;
+        }
+
+        HelpBadge {
+            help: root.help;
+        }
+    }
+
+    HorizontalLayout {
+        spacing: 8px;
+
+        @children
+    }
+}
+
+export component SettingsWindow inherits Window {
+    in-out property <int> current-tab;
+
+    // Dock page state
+    in property <[string]> monitor-names;
+    in property <[string]> edge-names;
+    in property <[string]> alignment-names;
+    in property <[string]> behavior-names;
+    in property <[string]> label-mode-names;
+    in property <string> edge-hint;
+    in-out property <int> monitor-index;
+    in-out property <int> edge-index;
+    in-out property <int> alignment-index;
+    in-out property <int> behavior-index;
+    in-out property <int> label-mode-index;
+    in-out property <int> offset;
+    in-out property <int> margin;
+    in-out property <int> icon-size;
+    in-out property <int> spacing;
+    in-out property <int> separator-width;
+    in-out property <bool> use-work-area;
+    in-out property <int> lower-delay;
+    in-out property <int> trigger-thickness;
+    in-out property <int> stack-max-items;
+    in-out property <bool> stack-show-hidden;
+    in-out property <int> stack-name-lines;
+    in property <NumberRange> offset-range;
+    in property <NumberRange> margin-range;
+    in property <NumberRange> icon-size-range;
+    in property <NumberRange> spacing-range;
+    in property <NumberRange> separator-width-range;
+    in property <NumberRange> lower-delay-range;
+    in property <NumberRange> trigger-thickness-range;
+    in property <NumberRange> stack-max-items-range;
+    in property <NumberRange> stack-name-lines-range;
+    in-out property <bool> autostart;
+    in property <string> autostart-note;
+    in property <string> config-status;
+    in property <bool> config-status-failed;
+    callback dock-changed();
+    callback autostart-changed();
+    callback export-config();
+    callback import-config();
+
+    public function commit-numbers() {
+        offset-field.commit();
+        margin-field.commit();
+        icon-size-field.commit();
+        spacing-field.commit();
+        separator-width-field.commit();
+        lower-delay-field.commit();
+        trigger-thickness-field.commit();
+        stack-max-items-field.commit();
+        stack-name-lines-field.commit();
+    }
+
+    // Items page state
+    in property <[DockItemView]> items;
+    in property <[string]> preset-names;
+    in property <[string]> folder-mode-names;
+    in property <string> item-kind;
+    in property <bool> item-is-program;
+    in property <bool> item-is-folder;
+    in property <bool> item-is-shell;
+    in property <bool> item-is-bin;
+    in property <bool> item-is-separator;
+    in property <image> item-preview;
+    in property <bool> item-has-preview;
+    in property <image> item-preview-empty;
+    in property <bool> item-has-preview-empty;
+    in property <image> item-preview-full;
+    in property <bool> item-has-preview-full;
+    in property <string> item-glyph;
+    in property <color> item-tint;
+    in property <bool> item-target-missing;
+    in-out property <int> selected-item: -1;
+    in-out property <int> preset-index;
+    in-out property <string> item-label;
+    in-out property <string> item-target;
+    in-out property <string> item-arguments;
+    in-out property <string> item-working-directory;
+    in-out property <bool> item-run-as-admin;
+    in-out property <int> item-folder-mode;
+    in-out property <string> item-icon;
+    in-out property <string> item-icon-full;
+    in-out property <bool> target-focus-requested;
+    callback item-selected(int);
+    callback item-changed();
+    callback add-program();
+    callback add-folder();
+    callback add-preset();
+    callback add-separator();
+    callback remove-item();
+    callback move-item(bool);
+    callback browse-target();
+    callback browse-working-directory();
+    callback browse-icon();
+    callback reset-icon();
+    callback browse-icon-full();
+    callback reset-icon-full();
+    callback open-config-folder();
+
+    property <bool> dark: Palette.color-scheme == ColorScheme.dark;
+    property <bool> horizontal: root.edge-index < 2;
+    property <brush> divider: root.dark ? #ffffff14 : #0000001a;
+
+    function show-page(index: int) {
+        HelpTip.text = "";
+        root.current-tab = index;
+    }
+
+    function select-item(index: int) {
+        if index < 0 || index >= root.items.length || index == root.selected-item {
+            return;
+        }
+        root.selected-item = index;
+        root.item-selected(index);
+    }
+
+    title: "RustDock Settings";
+    preferred-width: 1000px;
+    preferred-height: 720px;
+    min-width: 900px;
+    min-height: 600px;
+    background: Palette.background;
+
+    HorizontalLayout {
+        // Navigation
+        Rectangle {
+            min-width: 196px;
+            max-width: 196px;
+            background: root.dark ? #ffffff06 : #00000006;
+            accessible-role: tab-list;
+            accessible-item-count: 2;
+
+            VerticalLayout {
+                padding: 12px;
+                padding-top: 20px;
+                spacing: 4px;
+
+                HorizontalLayout {
+                    padding-left: 4px;
+                    padding-bottom: 18px;
+                    spacing: 10px;
+
+                    BrandBadge { }
+
+                    VerticalLayout {
+                        alignment: center;
+                        spacing: 4px;
+
+                        BrandWordmark { }
+
+                        Text {
+                            text: "Settings";
+                            color: Palette.foreground;
+                            opacity: 0.6;
+                            font-size: 12px;
+                        }
+                    }
+                }
+
+                NavItem {
+                    text: "Dock";
+                    icon: Icons.dock-settings;
+                    index: 0;
+                    selected: root.current-tab == 0;
+                    clicked => {
+                        root.show-page(0);
+                    }
+                }
+
+                NavItem {
+                    text: "Items";
+                    icon: Icons.items;
+                    index: 1;
+                    selected: root.current-tab == 1;
+                    clicked => {
+                        root.show-page(1);
+                    }
+                }
+
+                Rectangle { }
+
+                if root.config-status != "": HorizontalLayout {
+                    spacing: 6px;
+                    padding: 4px;
+                    padding-bottom: 10px;
+
+                    if root.config-status-failed: Glyph {
+                        source: Icons.warning;
+                        size: 14px;
+                        tint: root.dark ? #f28b82 : #b3261e;
+                    }
+
+                    Text {
+                        horizontal-stretch: 1;
+                        text: root.config-status;
+                        color: root.config-status-failed ? (root.dark ? #f28b82 : #b3261e) : Palette.foreground;
+                        opacity: root.config-status-failed ? 1 : 0.8;
+                        font-size: 12px;
+                        wrap: word-wrap;
+                    }
+                }
+
+                Rectangle {
+                    min-height: 1px;
+                    max-height: 1px;
+                    background: root.divider;
+                }
+
+                Button {
+                    text: "Export configuration…";
+                    icon: Icons.export-config;
+                    icon-size: 16px;
+                    colorize-icon: true;
+                    accessible-label: "Export configuration…";
+                    clicked => {
+                        root.export-config();
+                    }
+                }
+
+                Button {
+                    text: "Import configuration…";
+                    icon: Icons.import-config;
+                    icon-size: 16px;
+                    colorize-icon: true;
+                    accessible-label: "Import configuration…";
+                    clicked => {
+                        root.import-config();
+                    }
+                }
+
+                Button {
+                    text: "Open config folder";
+                    icon: Icons.browse;
+                    icon-size: 16px;
+                    colorize-icon: true;
+                    accessible-label: "Open the config folder";
+                    clicked => {
+                        root.open-config-folder();
+                    }
+                }
+            }
+
+            Rectangle {
+                x: parent.width - 1px;
+                width: 1px;
+                height: parent.height;
+                background: root.divider;
+            }
+        }
+
+        // Pages
+        Rectangle {
+            horizontal-stretch: 1;
+
+            // Dock page
+            dock-scroll := ScrollView {
+                width: parent.width;
+                height: parent.height;
+                visible: root.current-tab == 0;
+                content-width: self.visible-width;
+                content-height: dock-page.preferred-height;
+
+                dock-page := VerticalLayout {
+                    width: dock-scroll.visible-width;
+                    padding: 28px;
+                    padding-top: 24px;
+                    spacing: 16px;
+                    alignment: start;
+
+                    PageHeader {
+                        title: "Dock";
+                        subtitle: "Where the dock sits, how it looks and when it comes to the front.";
+                        icon: Icons.dock-settings;
+                    }
+
+                    SettingsCard {
+                        title: "Placement";
+                        icon: Icons.placement;
+
+                        SettingRow {
+                            label: "Monitor";
+                            help: "The monitor the dock lives on. \"Primary monitor\" follows whichever monitor Windows treats as primary. A monitor that is unplugged is remembered, and the dock goes back to it when it is connected again.";
+                            ComboBox {
+                                width: Metrics.wide-choice-width;
+                                accessible-label: "Monitor";
+                                model: root.monitor-names;
+                                current-index <=> root.monitor-index;
+                                selected => {
+                                    root.dock-changed();
+                                }
+                            }
+                        }
+
+                        SettingRow {
+                            label: "Edge";
+                            help: "The screen edge the dock sits against. The dock is horizontal at the bottom and top, and vertical on the left and right.";
+                            ComboBox {
+                                width: Metrics.choice-width;
+                                accessible-label: "Edge";
+                                model: root.edge-names;
+                                current-index <=> root.edge-index;
+                                selected => {
+                                    root.dock-changed();
+                                }
+                            }
+                        }
+
+                        if root.edge-hint != "": HorizontalLayout {
+                            spacing: 8px;
+                            padding-bottom: 2px;
+
+                            Glyph {
+                                source: Icons.warning;
+                                size: 16px;
+                                tint: #d9a441;
+                            }
+
+                            Text {
+                                text: root.edge-hint;
+                                color: #d9a441;
+                                font-size: 12px;
+                                wrap: word-wrap;
+                                vertical-alignment: center;
+                            }
+                        }
+
+                        SettingRow {
+                            label: "Alignment";
+                            help: "Where the dock sits along its edge: at the start (left or top), in the center, or at the end (right or bottom).";
+                            ComboBox {
+                                width: Metrics.choice-width;
+                                accessible-label: "Alignment";
+                                model: root.alignment-names;
+                                current-index <=> root.alignment-index;
+                                selected => {
+                                    root.dock-changed();
+                                }
+                            }
+                        }
+
+                        SettingRow {
+                            label: root.horizontal ? "X offset" : "Y offset";
+                            help: root.horizontal ? "Moves the dock left or right along its edge, in pixels at 100% scaling. With Center alignment, positive values move it right. With Start or End alignment, positive values move it away from that end of the screen. The dock always stays on screen." : "Moves the dock up or down along its edge, in pixels at 100% scaling. With Center alignment, positive values move it down. With Start or End alignment, positive values move it away from that end of the screen. The dock always stays on screen.";
+                            hint: Metrics.range-text(root.offset-range);
+                            offset-field := NumberField {
+                                width: Metrics.number-width;
+                                name: root.horizontal ? "X offset" : "Y offset";
+                                unit: "px";
+                                range: root.offset-range;
+                                value <=> root.offset;
+                                committed => {
+                                    root.dock-changed();
+                                }
+                            }
+                        }
+
+                        SettingRow {
+                            label: root.horizontal ? "Y offset" : "X offset";
+                            help: "Moves the dock away from its screen edge, toward the middle of the screen, in pixels at 100% scaling. Pointing anywhere between the dock and the edge still brings it up.";
+                            hint: Metrics.range-text(root.margin-range);
+                            margin-field := NumberField {
+                                width: Metrics.number-width;
+                                name: root.horizontal ? "Y offset" : "X offset";
+                                unit: "px";
+                                range: root.margin-range;
+                                value <=> root.margin;
+                                committed => {
+                                    root.dock-changed();
+                                }
+                            }
+                        }
+
+                        SettingRow {
+                            label: "Keep clear of the taskbar";
+                            help: "On: the dock sits next to the taskbar, inside the area Windows leaves for windows. Off: the dock sits against the screen edge itself, over the taskbar when they share an edge.";
+                            Switch {
+                                accessible-label: "Keep clear of the taskbar";
+                                checked <=> root.use-work-area;
+                                toggled => {
+                                    root.dock-changed();
+                                }
+                            }
+                        }
+                    }
+
+                    SettingsCard {
+                        title: "Appearance";
+                        icon: Icons.appearance;
+
+                        SettingRow {
+                            label: "Icon size";
+                            help: "Size of each icon on the dock, in pixels at 100% scaling. Sizes above 256 are enlarged from smaller images and can look soft.";
+                            hint: Metrics.range-text(root.icon-size-range);
+                            icon-size-field := NumberField {
+                                width: Metrics.number-width;
+                                name: "Icon size";
+                                unit: "px";
+                                range: root.icon-size-range;
+                                value <=> root.icon-size;
+                                committed => {
+                                    root.dock-changed();
+                                }
+                            }
+                        }
+
+                        SettingRow {
+                            label: "Spacing";
+                            help: "Space between two neighbouring icons, in pixels at 100% scaling.";
+                            hint: Metrics.range-text(root.spacing-range);
+                            spacing-field := NumberField {
+                                width: Metrics.number-width;
+                                name: "Spacing";
+                                unit: "px";
+                                range: root.spacing-range;
+                                value <=> root.spacing;
+                                committed => {
+                                    root.dock-changed();
+                                }
+                            }
+                        }
+
+                        SettingRow {
+                            label: "Separator width";
+                            help: "How wide the gap is where you add a separator on the Items page, in pixels at 100% scaling. It comes on top of the spacing on each side, and the bar itself is a thin line in the middle of the gap.";
+                            hint: Metrics.range-text(root.separator-width-range);
+                            separator-width-field := NumberField {
+                                width: Metrics.number-width;
+                                name: "Separator width";
+                                unit: "px";
+                                range: root.separator-width-range;
+                                value <=> root.separator-width;
+                                committed => {
+                                    root.dock-changed();
+                                }
+                            }
+                        }
+
+                        SettingRow {
+                            label: "Labels";
+                            help: "When item names appear. On hover: a label shows next to an icon while the pointer rests on it. Never: no labels.";
+                            ComboBox {
+                                width: Metrics.choice-width;
+                                accessible-label: "Labels";
+                                model: root.label-mode-names;
+                                current-index <=> root.label-mode-index;
+                                selected => {
+                                    root.dock-changed();
+                                }
+                            }
+                        }
+                    }
+
+                    SettingsCard {
+                        title: "Behavior";
+                        icon: Icons.behavior;
+
+                        SettingRow {
+                            label: "Behavior";
+                            help: "Raise on hover: the dock stays behind your windows and comes to the front when the pointer reaches its screen edge. Auto-hide: the dock stays hidden until the pointer reaches the edge. Always on top: the dock stays above every window.";
+                            ComboBox {
+                                width: Metrics.choice-width;
+                                accessible-label: "Behavior";
+                                model: root.behavior-names;
+                                current-index <=> root.behavior-index;
+                                selected => {
+                                    root.dock-changed();
+                                }
+                            }
+                        }
+
+                        SettingRow {
+                            label: "Lower delay";
+                            help: "How long the dock waits after the pointer leaves it before going back behind windows or hiding, in milliseconds. Not used with Always on top.";
+                            hint: Metrics.range-text(root.lower-delay-range);
+                            lower-delay-field := NumberField {
+                                width: Metrics.number-width;
+                                name: "Lower delay";
+                                unit: "ms";
+                                range: root.lower-delay-range;
+                                value <=> root.lower-delay;
+                                committed => {
+                                    root.dock-changed();
+                                }
+                            }
+                        }
+
+                        SettingRow {
+                            label: "Trigger thickness";
+                            help: "How far from the screen edge the pointer brings the dock up, in pixels. The space between the dock and the edge always counts; a larger value also reaches over the dock's own edge, up to half the screen.";
+                            hint: Metrics.range-text(root.trigger-thickness-range);
+                            trigger-thickness-field := NumberField {
+                                width: Metrics.number-width;
+                                name: "Trigger thickness";
+                                unit: "px";
+                                range: root.trigger-thickness-range;
+                                value <=> root.trigger-thickness;
+                                committed => {
+                                    root.dock-changed();
+                                }
+                            }
+                        }
+
+                        SettingRow {
+                            label: "Start with Windows";
+                            help: "Starts RustDock automatically when you sign in to Windows. You can also switch it off in Windows Settings, under Apps > Startup.";
+                            Switch {
+                                accessible-label: "Start with Windows";
+                                checked <=> root.autostart;
+                                toggled => {
+                                    root.autostart-changed();
+                                }
+                            }
+                        }
+
+                        if root.autostart-note != "": HorizontalLayout {
+                            spacing: 8px;
+                            padding-bottom: 2px;
+
+                            Glyph {
+                                source: Icons.warning;
+                                size: 16px;
+                                tint: #d9a441;
+                            }
+
+                            Text {
+                                text: root.autostart-note;
+                                color: #d9a441;
+                                font-size: 12px;
+                                wrap: word-wrap;
+                                vertical-alignment: center;
+                            }
+                        }
+                    }
+
+                    SettingsCard {
+                        title: "Folder stacks";
+                        icon: Icons.stacks;
+
+                        SettingRow {
+                            label: "Stack size limit";
+                            help: "The most entries a folder stack shows. A larger folder ends with a tile that opens the rest in Explorer.";
+                            hint: Metrics.range-text(root.stack-max-items-range);
+                            stack-max-items-field := NumberField {
+                                width: Metrics.number-width;
+                                name: "Stack size limit";
+                                unit: "items";
+                                range: root.stack-max-items-range;
+                                value <=> root.stack-max-items;
+                                committed => {
+                                    root.dock-changed();
+                                }
+                            }
+                        }
+
+                        SettingRow {
+                            label: "Name lines in stacks";
+                            help: "How many lines a file or folder name may use under its icon in a folder stack. A longer name wraps at spaces and ends with an ellipsis. 1 keeps every name on a single line.";
+                            hint: Metrics.range-text(root.stack-name-lines-range);
+                            stack-name-lines-field := NumberField {
+                                width: Metrics.number-width;
+                                name: "Name lines in stacks";
+                                unit: "lines";
+                                range: root.stack-name-lines-range;
+                                value <=> root.stack-name-lines;
+                                committed => {
+                                    root.dock-changed();
+                                }
+                            }
+                        }
+
+                        SettingRow {
+                            label: "Show hidden files in stacks";
+                            help: "Also lists hidden and system files and folders when a folder opens as a stack.";
+                            Switch {
+                                accessible-label: "Show hidden files in stacks";
+                                checked <=> root.stack-show-hidden;
+                                toggled => {
+                                    root.dock-changed();
+                                }
+                            }
+                        }
+                    }
+                }
+            }
+
+            // Items page
+            VerticalLayout {
+                width: parent.width;
+                height: parent.height;
+                visible: root.current-tab == 1;
+                padding: 28px;
+                padding-top: 24px;
+                padding-right: 0px;
+                spacing: 16px;
+
+                PageHeader {
+                    title: "Items";
+                    subtitle: "The programs, files, folders and Windows tools on the dock, in dock order.";
+                    icon: Icons.items;
+                }
+
+                HorizontalLayout {
+                    spacing: 16px;
+
+                    // Item list and list actions
+                    SettingsCard {
+                        min-width: 260px;
+                        max-width: 260px;
+                        title: "On the dock";
+                        icon: Icons.items;
+
+                        list-keys := FocusScope {
+                            vertical-stretch: 1;
+                            key-pressed(event) => {
+                                if event.text == Key.UpArrow {
+                                    root.select-item(root.selected-item - 1);
+                                    return accept;
+                                }
+                                if event.text == Key.DownArrow {
+                                    root.select-item(root.selected-item + 1);
+                                    return accept;
+                                }
+                                reject
+                            }
+
+                            ListView {
+                                width: parent.width;
+                                height: parent.height;
+                                accessible-label: "Dock items";
+
+                                for item[index] in root.items: ItemRow {
+                                    item: item;
+                                    index: index;
+                                    selected: index == root.selected-item;
+                                    clicked => {
+                                        list-keys.focus();
+                                        root.select-item(index);
+                                    }
+                                }
+                            }
+                        }
+
+                        HorizontalLayout {
+                            spacing: 6px;
+
+                            Button {
+                                icon: Icons.move-up;
+                                icon-size: 16px;
+                                colorize-icon: true;
+                                accessible-label: "Move up";
+                                enabled: root.selected-item > 0;
+                                clicked => {
+                                    root.move-item(true);
+                                }
+                            }
+
+                            Button {
+                                icon: Icons.move-down;
+                                icon-size: 16px;
+                                colorize-icon: true;
+                                accessible-label: "Move down";
+                                enabled: root.selected-item >= 0 && root.selected-item < root.items.length - 1;
+                                clicked => {
+                                    root.move-item(false);
+                                }
+                            }
+
+                            Rectangle { }
+
+                            Button {
+                                text: "Remove";
+                                icon: Icons.remove;
+                                icon-size: 16px;
+                                colorize-icon: true;
+                                enabled: root.selected-item >= 0;
+                                clicked => {
+                                    root.remove-item();
+                                }
+                            }
+                        }
+
+                        Rectangle {
+                            min-height: 1px;
+                            max-height: 1px;
+                            background: root.divider;
+                        }
+
+                        Text {
+                            text: "Add to the dock";
+                            color: Palette.foreground;
+                            opacity: 0.6;
+                            font-size: 12px;
+                            font-weight: 600;
+                        }
+
+                        Button {
+                            text: "Program or file";
+                            icon: Icons.add-program;
+                            icon-size: 16px;
+                            colorize-icon: true;
+                            accessible-label: "Add program or file";
+                            clicked => {
+                                root.add-program();
+                            }
+                        }
+
+                        Button {
+                            text: "Folder";
+                            icon: Icons.add-folder;
+                            icon-size: 16px;
+                            colorize-icon: true;
+                            accessible-label: "Add folder";
+                            clicked => {
+                                root.add-folder();
+                            }
+                        }
+
+                        Button {
+                            text: "Separator";
+                            icon: Icons.add-separator;
+                            icon-size: 16px;
+                            colorize-icon: true;
+                            accessible-label: "Add separator";
+                            clicked => {
+                                root.add-separator();
+                            }
+                        }
+
+                        HorizontalLayout {
+                            spacing: 6px;
+
+                            ComboBox {
+                                min-width: 120px;
+                                accessible-label: "Tool to add";
+                                model: root.preset-names;
+                                current-index <=> root.preset-index;
+                            }
+
+                            Button {
+                                text: "Add";
+                                icon: Icons.add-tool;
+                                icon-size: 16px;
+                                colorize-icon: true;
+                                accessible-label: "Add tool";
+                                clicked => {
+                                    root.add-preset();
+                                }
+                            }
+                        }
+                    }
+
+                    // Editor for the selected item
+                    ScrollColumn {
+                        end-padding: 28px;
+
+                        if root.selected-item >= 0: Rectangle {
+                            background: root.dark ? #ffffff08 : #ffffffb3;
+                            border-radius: Metrics.card-radius;
+                            border-width: 1px;
+                            border-color: root.dark ? #ffffff14 : #0000001a;
+
+                            HorizontalLayout {
+                                padding: 18px;
+                                spacing: 18px;
+
+                                Rectangle {
+                                    min-width: 96px;
+                                    max-width: 96px;
+                                    min-height: 96px;
+                                    max-height: 96px;
+                                    border-radius: 14px;
+                                    background: root.dark ? #ffffff0d : #0000000a;
+                                    border-width: 1px;
+                                    border-color: root.divider;
+
+                                    if !root.item-is-separator: ItemIcon {
+                                        x: (parent.width - self.width) / 2;
+                                        y: (parent.height - self.height) / 2;
+                                        icon: root.item-preview;
+                                        has-icon: root.item-has-preview;
+                                        glyph: root.item-glyph;
+                                        tint: root.item-tint;
+                                        size: 64px;
+                                    }
+
+                                    if root.item-is-separator: Glyph {
+                                        x: (parent.width - self.width) / 2;
+                                        y: (parent.height - self.height) / 2;
+                                        width: 64px;
+                                        height: 64px;
+                                        source: Icons.separator;
+                                        size: 56px;
+                                        tint: Palette.accent-background;
+                                    }
+                                }
+
+                                VerticalLayout {
+                                    alignment: center;
+                                    spacing: 8px;
+                                    horizontal-stretch: 1;
+
+                                    Text {
+                                        text: root.item-label == "" ? "(no label)" : root.item-label;
+                                        color: Palette.foreground;
+                                        font-size: 20px;
+                                        font-weight: 600;
+                                        overflow: elide;
+                                    }
+
+                                    HorizontalLayout {
+                                        alignment: start;
+                                        spacing: 8px;
+
+                                        Rectangle {
+                                            border-radius: 11px;
+                                            background: Palette.accent-background.with-alpha(0.16);
+
+                                            HorizontalLayout {
+                                                padding-left: 8px;
+                                                padding-right: 10px;
+                                                padding-top: 3px;
+                                                padding-bottom: 3px;
+                                                spacing: 6px;
+
+                                                Glyph {
+                                                    source: root.item-is-separator ? Icons.separator : root.item-is-program ? Icons.program : root.item-is-folder ? Icons.folder : root.item-is-shell ? Icons.shell : Icons.file;
+                                                    size: 16px;
+                                                    tint: Palette.accent-background;
+                                                }
+
+                                                Text {
+                                                    text: root.item-kind;
+                                                    color: Palette.foreground;
+                                                    font-size: 12px;
+                                                    vertical-alignment: center;
+                                                }
+                                            }
+                                        }
+
+                                        if root.item-target-missing: HorizontalLayout {
+                                            spacing: 6px;
+
+                                            Glyph {
+                                                source: Icons.warning;
+                                                size: 16px;
+                                                tint: #d9a441;
+                                            }
+
+                                            Text {
+                                                text: root.item-target == "" ? "No target yet" : "Target not found";
+                                                color: #d9a441;
+                                                font-size: 12px;
+                                                vertical-alignment: center;
+                                            }
+                                        }
+                                    }
+
+                                    if !root.item-is-bin && !root.item-is-separator: Text {
+                                        text: root.item-icon == "" ? "Automatic icon" : "Custom icon: " + root.item-icon;
+                                        color: Palette.foreground;
+                                        opacity: 0.6;
+                                        font-size: 12px;
+                                        overflow: elide;
+                                        accessible-label: "Icon";
+                                    }
+
+                                    if !root.item-is-bin && !root.item-is-separator: HorizontalLayout {
+                                        alignment: start;
+                                        spacing: 8px;
+
+                                        Button {
+                                            text: "Change icon…";
+                                            icon: Icons.pick-image;
+                                            icon-size: 16px;
+                                            colorize-icon: true;
+                                            clicked => {
+                                                root.browse-icon();
+                                            }
+                                        }
+
+                                        Button {
+                                            text: "Reset icon";
+                                            icon: Icons.reset;
+                                            icon-size: 16px;
+                                            colorize-icon: true;
+                                            accessible-label: "Use the automatic icon";
+                                            enabled: root.item-icon != "";
+                                            clicked => {
+                                                root.reset-icon();
+                                            }
+                                        }
+                                    }
+                                }
+                            }
+                        }
+
+                        if root.selected-item >= 0 && root.item-is-bin: SettingsCard {
+                            title: "Icons by state";
+                            icon: Icons.bin;
+
+                            VerticalLayout {
+                                spacing: 8px;
+
+                                StateIcon {
+                                    title: "Empty";
+                                    help: "The icon shown while the Recycle Bin is empty. \"Windows icon\" uses the icon Windows shows for an empty bin.";
+                                    icon: root.item-preview-empty;
+                                    has-icon: root.item-has-preview-empty;
+                                    glyph: root.item-glyph;
+                                    tint: root.item-tint;
+                                    source: root.item-icon;
+                                    change-label: "Change the empty icon";
+                                    reset-label: "Use the Windows icon when empty";
+                                    change => {
+                                        root.browse-icon();
+                                    }
+                                    reset => {
+                                        root.reset-icon();
+                                    }
+                                }
+
+                                StateIcon {
+                                    title: "Full";
+                                    help: "The icon shown while the Recycle Bin holds files. \"Windows icon\" uses the icon Windows shows for a full bin.";
+                                    icon: root.item-preview-full;
+                                    has-icon: root.item-has-preview-full;
+                                    glyph: root.item-glyph;
+                                    tint: root.item-tint;
+                                    source: root.item-icon-full;
+                                    change-label: "Change the full icon";
+                                    reset-label: "Use the Windows icon when full";
+                                    change => {
+                                        root.browse-icon-full();
+                                    }
+                                    reset => {
+                                        root.reset-icon-full();
+                                    }
+                                }
+                            }
+                        }
+
+                        if root.selected-item >= 0 && root.item-is-separator: SettingsCard {
+                            title: "Separator";
+                            icon: Icons.separator;
+
+                            Text {
+                                text: "A separator is a thin bar with a gap around it, to group the icons on either side. Move it up or down in the list to place it between two items.";
+                                color: Palette.foreground;
+                                opacity: 0.7;
+                                wrap: word-wrap;
+                            }
+
+                            Text {
+                                text: "The width of the gap is the same for every separator and is set on the Dock page.";
+                                color: Palette.foreground;
+                                opacity: 0.7;
+                                wrap: word-wrap;
+                            }
+
+                            HorizontalLayout {
+                                alignment: start;
+
+                                Button {
+                                    text: "Set the separator width";
+                                    icon: Icons.dock-settings;
+                                    icon-size: 16px;
+                                    colorize-icon: true;
+                                    clicked => {
+                                        root.show-page(0);
+                                    }
+                                }
+                            }
+                        }
+
+                        if root.selected-item >= 0 && !root.item-is-separator: SettingsCard {
+                            title: "Launch";
+                            icon: root.item-is-program ? Icons.program : root.item-is-folder ? Icons.folder : root.item-is-shell ? Icons.shell : Icons.file;
+
+                            EditorField {
+                                label: "Label";
+                                help: "The name shown in the hover label and in this list.";
+                                LineEdit {
+                                    min-width: 60px;
+                                    horizontal-stretch: 1;
+                                    accessible-label: "Label";
+                                    text <=> root.item-label;
+                                    edited => {
+                                        root.item-changed();
+                                    }
+                                }
+                            }
+
+                            EditorField {
+                                label: root.item-is-folder ? "Folder" : root.item-is-shell ? "Shell location" : "Path";
+                                help: root.item-is-shell ? "The Windows location this item opens. It is fixed for Windows tools." : root.item-is-folder ? "The folder this item opens. Environment variables such as %USERPROFILE% are expanded." : "The program or file this item opens. Environment variables such as %SystemRoot% are expanded.";
+                                FocusRequestEdit {
+                                    min-width: 60px;
+                                    horizontal-stretch: 1;
+                                    accessible-label: "Target";
+                                    focus-requested <=> root.target-focus-requested;
+                                    text <=> root.item-target;
+                                    placeholder-text: root.item-is-folder ? "Type or paste a folder path, or press Browse" : "Type or paste a path, or press Browse";
+                                    read-only: root.item-is-shell;
+                                    edited => {
+                                        root.item-changed();
+                                    }
+                                }
+
+                                if !root.item-is-shell: Button {
+                                    text: "Browse…";
+                                    icon: Icons.browse;
+                                    icon-size: 16px;
+                                    colorize-icon: true;
+                                    accessible-label: "Browse for the target";
+                                    clicked => {
+                                        root.browse-target();
+                                    }
+                                }
+                            }
+
+                            if root.item-is-program: EditorField {
+                                label: "Arguments";
+                                help: "Command-line arguments passed to the program, exactly as you would type them after its name.";
+                                LineEdit {
+                                    min-width: 60px;
+                                    horizontal-stretch: 1;
+                                    accessible-label: "Arguments";
+                                    text <=> root.item-arguments;
+                                    edited => {
+                                        root.item-changed();
+                                    }
+                                }
+                            }
+
+                            if root.item-is-program: EditorField {
+                                label: "Start in";
+                                help: "The folder the program starts in. Leave it empty to let Windows choose.";
+                                LineEdit {
+                                    min-width: 60px;
+                                    horizontal-stretch: 1;
+                                    accessible-label: "Start in";
+                                    text <=> root.item-working-directory;
+                                    edited => {
+                                        root.item-changed();
+                                    }
+                                }
+
+                                Button {
+                                    text: "Browse…";
+                                    icon: Icons.browse;
+                                    icon-size: 16px;
+                                    colorize-icon: true;
+                                    accessible-label: "Browse for the start folder";
+                                    clicked => {
+                                        root.browse-working-directory();
+                                    }
+                                }
+                            }
+
+                            if root.item-is-program: SettingRow {
+                                label: "Run as administrator";
+                                help: "Starts the program with administrator rights. Windows asks for confirmation each time.";
+                                Switch {
+                                    accessible-label: "Run as administrator";
+                                    checked <=> root.item-run-as-admin;
+                                    toggled => {
+                                        root.item-changed();
+                                    }
+                                }
+                            }
+
+                            if root.item-is-folder: SettingRow {
+                                label: "Opens as";
+                                help: "Stack: a grid of the folder's contents pops up above the dock. Explorer window: the folder opens in File Explorer.";
+                                ComboBox {
+                                    width: Metrics.choice-width;
+                                    accessible-label: "Opens as";
+                                    model: root.folder-mode-names;
+                                    current-index <=> root.item-folder-mode;
+                                    selected => {
+                                        root.item-changed();
+                                    }
+                                }
+                            }
+                        }
+
+                        if root.selected-item < 0: Rectangle {
+                            vertical-stretch: 1;
+                            background: root.dark ? #ffffff05 : #00000005;
+                            border-radius: Metrics.card-radius;
+                            border-width: 1px;
+                            border-color: root.divider;
+
+                            VerticalLayout {
+                                alignment: center;
+                                spacing: 12px;
+
+                                HorizontalLayout {
+                                    alignment: center;
+
+                                    Glyph {
+                                        source: Icons.items;
+                                        size: 48px;
+                                        tint: Palette.foreground.with-alpha(0.35);
+                                    }
+                                }
+
+                                Text {
+                                    text: "Select an item to edit it.";
+                                    color: Palette.foreground;
+                                    opacity: 0.7;
+                                    horizontal-alignment: center;
+                                }
+                            }
+                        }
+
+                        Rectangle {
+                            vertical-stretch: 1;
+                        }
+                    }
+                }
+            }
+        }
+    }
+
+    HelpOverlay {
+        x: 0px;
+        y: 0px;
+        width: root.width;
+        height: root.height;
+    }
+}

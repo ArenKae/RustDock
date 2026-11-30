@@ -1,0 +1,75 @@
+import { DockItemView } from "../types.slint";
+
+export component DockTile inherits Rectangle {
+    in property <DockItemView> item;
+    in property <length> icon-size: 48px;
+    in property <length> tile-padding: 2px;
+    in property <length> separator-width: 12px;
+    in property <bool> vertical;
+    callback activated();
+    callback context-requested(length, length);
+    callback hover-changed(bool);
+
+    width: root.item.separator && !root.vertical ? root.separator-width : root.icon-size + 2 * root.tile-padding;
+    height: root.item.separator && root.vertical ? root.separator-width : root.icon-size + 2 * root.tile-padding;
+    border-radius: (root.icon-size + 2 * root.tile-padding) * 0.14;
+    background: root.item.separator ? transparent : touch.pressed ? #ffffff40 : touch.has-hover ? #ffffff26 : transparent;
+
+    touch := TouchArea {
+        changed has-hover => {
+            if !root.item.separator {
+                root.hover-changed(self.has-hover);
+            }
+        }
+        clicked => {
+            if !root.item.separator {
+                root.activated();
+            }
+        }
+        pointer-event(event) => {
+            if (event.button == PointerEventButton.right && event.kind == PointerEventKind.up) {
+                root.context-requested(self.mouse-x, self.mouse-y);
+            }
+        }
+    }
+
+    if root.item.separator: Rectangle {
+        x: (parent.width - self.width) / 2;
+        y: (parent.height - self.height) / 2;
+        width: root.vertical ? root.icon-size * 0.7 : 2px;
+        height: root.vertical ? 2px : root.icon-size * 0.7;
+        border-radius: 1px;
+        background: #ffffff59;
+    }
+
+    if !root.item.separator && root.item.has-icon: Image {
+        x: root.tile-padding;
+        y: root.tile-padding;
+        width: root.icon-size;
+        height: root.icon-size;
+        source: root.item.icon;
+        image-fit: contain;
+        opacity: root.item.target-missing ? 0.5 : 1.0;
+    }
+
+    if !root.item.separator && !root.item.has-icon: Rectangle {
+        x: root.tile-padding;
+        y: root.tile-padding;
+        width: root.icon-size;
+        height: root.icon-size;
+        border-radius: root.icon-size * 0.22;
+        background: root.item.tint;
+        opacity: root.item.target-missing ? 0.4 : 1.0;
+
+        Text {
+            width: parent.width;
+            height: parent.height;
+            text: root.item.glyph;
+            color: #ffffff;
+            font-size: root.icon-size * 0.36;
+            font-weight: 700;
+            horizontal-alignment: center;
+            vertical-alignment: center;
+        }
+    }
+}

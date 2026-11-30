@@ -1,0 +1,12 @@
+import { Palette } from "std-widgets.slint";
+import { ContextMenuWindow, DockWindow, FolderStackWindow, SettingsWindow } from "../../../ui/app.slint";
+
+export { DockItemView, MenuEntryView, MenuIcon, NumberRange, StackEntryView } from "../../../ui/app.slint";
+export { HelpTip } from "../../../ui/components/settings_parts.slint";
+export { ContextMenuWindow, DockWindow, FolderStackWindow, SettingsWindow }
+
+export global Theme {
+    public function use-dark(dark: bool) {
+        Palette.color-scheme = dark ? ColorScheme.dark : ColorScheme.light;
+    }
+}

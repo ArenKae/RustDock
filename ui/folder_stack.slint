@@ -1,0 +1,255 @@
+import { StackEntryView } from "types.slint";
+import { Icons } from "icons.slint";
+
+component StackTile inherits Rectangle {
+    in property <StackEntryView> entry;
+    in property <length> icon-size;
+    in property <int> name-lines: 1;
+    in property <length> name-height: 16px;
+    callback activated();
+
+    border-radius: 8px;
+    background: touch.pressed ? #ffffff40 : touch.has-hover ? #ffffff26 : transparent;
+
+    touch := TouchArea {
+        clicked => {
+            root.activated();
+        }
+    }
+
+    if root.entry.has-icon: Image {
+        x: (parent.width - root.icon-size) / 2;
+        y: 8px;
+        width: root.icon-size;
+        height: root.icon-size;
+        source: root.entry.icon;
+        image-fit: contain;
+    }
+
+    if !root.entry.has-icon: Rectangle {
+        x: (parent.width - root.icon-size) / 2;
+        y: 8px;
+        width: root.icon-size;
+        height: root.icon-size;
+        border-radius: root.icon-size * 0.2;
+        background: root.entry.is-folder ? #f6c34a40 : #ffffff1a;
+    }
+
+    Text {
+        x: 4px;
+        y: root.icon-size + 14px;
+        width: parent.width - 8px;
+        height: root.name-height;
+        text: root.entry.name;
+        color: #f2f2f2;
+        font-size: 11px;
+        horizontal-alignment: center;
+        vertical-alignment: root.name-lines > 1 ? top : center;
+        wrap: root.name-lines > 1 ? word-wrap : no-wrap;
+        max-lines: root.name-lines;
+        overflow: elide;
+    }
+}
+
+component OverflowTile inherits Rectangle {
+    in property <int> count;
+    in property <length> icon-size;
+    callback activated();
+
+    border-radius: 8px;
+    background: touch.pressed ? #ffffff40 : touch.has-hover ? #ffffff26 : transparent;
+
+    touch := TouchArea {
+        clicked => {
+            root.activated();
+        }
+    }
+
+    Rectangle {
+        x: (parent.width - root.icon-size) / 2;
+        y: 8px;
+        width: root.icon-size;
+        height: root.icon-size;
+        border-radius: root.icon-size / 2;
+        background: #ffffff1f;
+
+        Text {
+            width: parent.width;
+            height: parent.height;
+            text: "+" + root.count;
+            color: #ffffff;
+            font-size: root.count > 999 ? 12px : 14px;
+            font-weight: 600;
+            horizontal-alignment: center;
+            vertical-alignment: center;
+        }
+    }
+
+    Text {
+        x: 4px;
+        y: root.icon-size + 14px;
+        width: parent.width - 8px;
+        height: 16px;
+        text: "More in Explorer";
+        color: #f2f2f2;
+        font-size: 11px;
+        horizontal-alignment: center;
+        vertical-alignment: center;
+        overflow: elide;
+    }
+}
+
+export component FolderStackWindow inherits Window {
+    in property <string> heading;
+    in property <[StackEntryView]> entries;
+    in property <int> overflow;
+    in property <string> notice;
+    in property <int> columns: 3;
+    in property <length> icon-size: 48px;
+    in property <length> cell-width: 96px;
+    in property <length> cell-height: 84px;
+    in property <int> name-lines: 1;
+    in property <length> name-height: 16px;
+    in property <length> header-height: 44px;
+    in property <length> panel-padding: 12px;
+
+    callback entry-activated(int);
+    callback open-in-explorer();
+    callback dismissed();
+
+    property <int> tiles: root.entries.length + (root.overflow > 0 ? 1 : 0);
+    property <int> rows: Math.ceil(root.tiles / root.columns);
+
+    title: "RustDock Stack";
+    no-frame: true;
+    background: transparent;
+    forward-focus: keys;
+
+    keys := FocusScope {
+        key-pressed(event) => {
+            if (event.text == Key.Escape) {
+                root.dismissed();
+                return accept;
+            }
+            return reject;
+        }
+    }
+
+    // Panel
+    Rectangle {
+        width: parent.width;
+        height: parent.height;
+        border-radius: 12px;
+        background: #1e2227;
+        border-width: 1px;
+        border-color: #ffffff24;
+    }
+
+    // Header
+    Image {
+        x: root.panel-padding + 4px;
+        y: (root.header-height - self.height) / 2;
+        width: 20px;
+        height: 20px;
+        source: Icons.folder;
+        colorize: #f6c34a;
+    }
+
+    Text {
+        x: root.panel-padding + 32px;
+        y: 0px;
+        width: parent.width - 2 * root.panel-padding - explorer.width - 40px;
+        height: root.header-height;
+        text: root.heading;
+        color: #ffffff;
+        font-size: 14px;
+        font-weight: 600;
+        vertical-alignment: center;
+        overflow: elide;
+    }
+
+    explorer := Rectangle {
+        x: parent.width - root.panel-padding - self.width;
+        y: (root.header-height - self.height) / 2;
+        width: 146px;
+        height: 28px;
+        border-radius: 6px;
+        background: explorer-touch.pressed ? #ffffff40 : explorer-touch.has-hover ? #ffffff26 : #ffffff12;
+
+        explorer-touch := TouchArea {
+            clicked => {
+                root.open-in-explorer();
+            }
+        }
+
+        Image {
+            x: 10px;
+            y: (parent.height - self.height) / 2;
+            width: 16px;
+            height: 16px;
+            source: Icons.browse;
+            colorize: #f2f2f2;
+        }
+
+        Text {
+            x: 30px;
+            width: parent.width - 38px;
+            height: parent.height;
+            text: "Open in Explorer";
+            color: #f2f2f2;
+            font-size: 12px;
+            horizontal-alignment: center;
+            vertical-alignment: center;
+        }
+    }
+
+    // Empty or unreadable folder
+    if root.notice != "": Text {
+        x: root.panel-padding;
+        y: root.header-height;
+        width: parent.width - 2 * root.panel-padding;
+        height: parent.height - root.header-height - root.panel-padding;
+        text: root.notice;
+        color: #c8c8c8;
+        font-size: 13px;
+        wrap: word-wrap;
+        horizontal-alignment: center;
+        vertical-alignment: center;
+    }
+
+    // Entry grid
+    Flickable {
+        x: root.panel-padding;
+        y: root.header-height;
+        width: parent.width - 2 * root.panel-padding;
+        height: parent.height - root.header-height - root.panel-padding;
+        content-width: self.width;
+        content-height: root.rows * root.cell-height;
+
+        for entry[index] in root.entries: StackTile {
+            x: Math.mod(index, root.columns) * root.cell-width;
+            y: Math.floor(index / root.columns) * root.cell-height;
+            width: root.cell-width;
+            height: root.cell-height;
+            entry: entry;
+            icon-size: root.icon-size;
+            name-lines: root.name-lines;
+            name-height: root.name-height;
+            activated => {
+                root.entry-activated(index);
+            }
+        }
+
+        if root.overflow > 0: OverflowTile {
+            x: Math.mod(root.entries.length, root.columns) * root.cell-width;
+            y: Math.floor(root.entries.length / root.columns) * root.cell-height;
+            width: root.cell-width;
+            height: root.cell-height;
+            count: root.overflow;
+            icon-size: root.icon-size;
+            activated => {
+                root.open-in-explorer();
+            }
+        }
+    }
+}

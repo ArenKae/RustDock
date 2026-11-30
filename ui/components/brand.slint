@@ -1,0 +1,32 @@
+import { Palette } from "std-widgets.slint";
+
+export component BrandBadge inherits Rectangle {
+    property <float> display-scale: 1px / 1phx;
+
+    min-width: 48px;
+    max-width: 48px;
+    min-height: 48px;
+    max-height: 48px;
+    border-radius: 12px;
+    background: Palette.color-scheme == ColorScheme.dark ? #ececee : transparent;
+
+    Image {
+        x: (parent.width - self.width) / 2;
+        y: (parent.height - self.height) / 2;
+        width: 40px;
+        height: 40px;
+        source: root.display-scale <= 1.01 ? @image-url("../../res/logo/mark-40.png") : root.display-scale <= 1.26 ? @image-url("../../res/logo/mark-50.png") : root.display-scale <= 1.51 ? @image-url("../../res/logo/mark-60.png") : root.display-scale <= 2.01 ? @image-url("../../res/logo/mark-80.png") : @image-url("../../res/logo/mark-120.png");
+    }
+}
+
+export component BrandWordmark inherits Image {
+    property <float> display-scale: 1px / 1phx;
+    property <image> light-source: root.display-scale <= 1.01 ? @image-url("../../res/logo/wordmark-104.png") : root.display-scale <= 1.26 ? @image-url("../../res/logo/wordmark-130.png") : root.display-scale <= 1.51 ? @image-url("../../res/logo/wordmark-156.png") : root.display-scale <= 2.01 ? @image-url("../../res/logo/wordmark-208.png") : @image-url("../../res/logo/wordmark-312.png");
+    property <image> dark-source: root.display-scale <= 1.01 ? @image-url("../../res/logo/wordmark-dark-104.png") : root.display-scale <= 1.26 ? @image-url("../../res/logo/wordmark-dark-130.png") : root.display-scale <= 1.51 ? @image-url("../../res/logo/wordmark-dark-156.png") : root.display-scale <= 2.01 ? @image-url("../../res/logo/wordmark-dark-208.png") : @image-url("../../res/logo/wordmark-dark-312.png");
+
+    width: 104px;
+    height: self.width * self.source.height / self.source.width;
+    source: Palette.color-scheme == ColorScheme.dark ? root.dark-source : root.light-source;
+    accessible-role: text;
+    accessible-label: "RustDock";
+}

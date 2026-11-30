@@ -1,0 +1,553 @@
+import { Button, LineEdit, Palette, ScrollView } from "std-widgets.slint";
+import { Icons } from "../icons.slint";
+import { NumberRange } from "number_field.slint";
+import { DockItemView } from "../types.slint";
+
+export global Metrics {
+    out property <length> number-width: 150px;
+    out property <length> choice-width: 200px;
+    out property <length> wide-choice-width: 320px;
+    out property <length> hint-width: 110px;
+    out property <length> row-height: 32px;
+    out property <length> card-radius: 8px;
+
+    public pure function range-text(range: NumberRange) -> string {
+        range.minimum + " – " + range.maximum
+    }
+}
+
+export global HelpTip {
+    in-out property <string> text;
+    in-out property <length> x;
+    in-out property <length> top;
+    in-out property <length> bottom;
+}
+
+export component Glyph inherits Rectangle {
+    in property <image> source;
+    in property <brush> tint: Palette.foreground;
+    in property <length> size: 16px;
+
+    min-width: root.size;
+    max-width: root.size;
+    min-height: root.size;
+
+    Image {
+        x: (parent.width - self.width) / 2;
+        y: (parent.height - self.height) / 2;
+        width: root.size;
+        height: root.size;
+        source: root.source;
+        colorize: root.tint;
+        image-fit: contain;
+    }
+}
+
+export component HelpBadge inherits Rectangle {
+    in property <string> help;
+
+    min-width: 20px;
+    max-width: 20px;
+    min-height: 20px;
+    accessible-role: text;
+    accessible-label: "Help: " + root.help;
+
+    Image {
+        x: (parent.width - self.width) / 2;
+        y: (parent.height - self.height) / 2;
+        width: 16px;
+        height: 16px;
+        source: Icons.help;
+        colorize: touch.has-hover ? Palette.accent-background : Palette.foreground.with-alpha(0.45);
+    }
+
+    touch := TouchArea {
+        changed has-hover => {
+            if self.has-hover {
+                HelpTip.text = root.help;
+                HelpTip.x = root.absolute-position.x;
+                HelpTip.top = root.absolute-position.y;
+                HelpTip.bottom = root.absolute-position.y + root.height;
+            } else if HelpTip.text == root.help {
+                HelpTip.text = "";
+            }
+        }
+    }
+}
+
+// Drawn last by the window so the tip sits above every card; it takes no input.
+export component HelpOverlay {
+    property <length> tip-width: min(320px, measure.preferred-width + 24px);
+    property <bool> fits-below: HelpTip.bottom + 6px + tip.height < root.height - 8px;
+
+    measure := Text {
+        visible: false;
+        text: HelpTip.text;
+        font-size: 12px;
+    }
+
+    tip := Rectangle {
+        visible: HelpTip.text != "";
+        x: max(8px, min(HelpTip.x - 10px, root.width - root.tip-width - 8px));
+        y: root.fits-below ? HelpTip.bottom + 6px : max(8px, HelpTip.top - self.height - 6px);
+        width: root.tip-width;
+        height: tip-layout.preferred-height;
+        border-radius: 6px;
+        background: Palette.color-scheme == ColorScheme.dark ? #2f3237 : #ffffff;
+        border-width: 1px;
+        border-color: Palette.color-scheme == ColorScheme.dark ? #ffffff26 : #00000026;
+        drop-shadow-blur: 12px;
+        drop-shadow-offset-y: 3px;
+        drop-shadow-color: #00000055;
+
+        tip-layout := VerticalLayout {
+            padding-left: 12px;
+            padding-right: 12px;
+            padding-top: 8px;
+            padding-bottom: 9px;
+
+            Text {
+                text: HelpTip.text;
+                color: Palette.foreground;
+                font-size: 12px;
+                wrap: word-wrap;
+            }
+        }
+    }
+}
+
+export component ScrollColumn inherits ScrollView {
+    in property <length> end-padding;
+
+    content-width: self.visible-width;
+    content-height: column.height;
+
+    column := VerticalLayout {
+        width: root.visible-width;
+        height: max(self.preferred-height, root.visible-height);
+        padding-right: root.end-padding;
+        spacing: 16px;
+
+        @children
+    }
+}
+
+export component SettingsCard inherits Rectangle {
+    in property <string> title;
+    in property <image> icon;
+
+    background: Palette.color-scheme == ColorScheme.dark ? #ffffff08 : #ffffffb3;
+    border-radius: Metrics.card-radius;
+    border-width: 1px;
+    border-color: Palette.color-scheme == ColorScheme.dark ? #ffffff14 : #0000001a;
+
+    VerticalLayout {
+        padding-left: 18px;
+        padding-right: 16px;
+        padding-top: 12px;
+        padding-bottom: 14px;
+        spacing: 6px;
+
+        HorizontalLayout {
+            spacing: 10px;
+            padding-bottom: 4px;
+
+            Glyph {
+                source: root.icon;
+                size: 22px;
+                tint: Palette.accent-background;
+            }
+
+            Text {
+                text: root.title;
+                color: Palette.foreground;
+                font-size: 15px;
+                font-weight: 600;
+                vertical-alignment: center;
+            }
+        }
+
+        @children
+    }
+}
+
+export component SettingRow inherits HorizontalLayout {
+    in property <string> label;
+    in property <string> help;
+    in property <string> hint;
+
+    spacing: 8px;
+    min-height: Metrics.row-height;
+
+    Text {
+        text: root.label;
+        color: Palette.foreground;
+        vertical-alignment: center;
+        horizontal-stretch: 0;
+    }
+
+    HelpBadge {
+        help: root.help;
+    }
+
+    Rectangle {
+        horizontal-stretch: 1;
+    }
+
+    if root.hint != "": Text {
+        text: root.hint;
+        min-width: Metrics.hint-width;
+        max-width: Metrics.hint-width;
+        color: Palette.foreground;
+        opacity: 0.5;
+        font-size: 12px;
+        horizontal-alignment: right;
+        vertical-alignment: center;
+    }
+
+    @children
+}
+
+export component NavItem inherits Rectangle {
+    in property <string> text;
+    in property <image> icon;
+    in property <bool> selected;
+    in property <int> index;
+    callback clicked();
+
+    min-height: 44px;
+    border-radius: 6px;
+    background: root.selected ? Palette.accent-background.with-alpha(0.16) : touch.pressed ? Palette.foreground.with-alpha(0.09) : touch.has-hover ? Palette.foreground.with-alpha(0.05) : transparent;
+    accessible-role: tab;
+    accessible-label: root.text;
+    accessible-item-index: root.index;
+    accessible-item-selectable: true;
+    accessible-item-selected: root.selected;
+    accessible-action-default => {
+        root.clicked();
+    }
+
+    touch := TouchArea {
+        clicked => {
+            root.clicked();
+        }
+    }
+
+    Rectangle {
+        x: 0px;
+        y: (parent.height - self.height) / 2;
+        width: 3px;
+        height: 20px;
+        border-radius: 1.5px;
+        background: Palette.accent-background;
+        visible: root.selected;
+    }
+
+    HorizontalLayout {
+        padding-left: 14px;
+        padding-right: 10px;
+        spacing: 12px;
+
+        Glyph {
+            source: root.icon;
+            size: 20px;
+            tint: root.selected ? Palette.accent-background : Palette.foreground.with-alpha(0.65);
+        }
+
+        Text {
+            text: root.text;
+            color: Palette.foreground;
+            font-size: 14px;
+            font-weight: root.selected ? 600 : 400;
+            vertical-alignment: center;
+            accessible-role: none;
+        }
+    }
+}
+
+export component PageHeader inherits HorizontalLayout {
+    in property <string> title;
+    in property <string> subtitle;
+    in property <image> icon;
+
+    spacing: 14px;
+    padding-bottom: 4px;
+
+    Rectangle {
+        min-width: 44px;
+        max-width: 44px;
+        min-height: 44px;
+        max-height: 44px;
+        border-radius: 10px;
+        background: Palette.accent-background.with-alpha(0.16);
+
+        Glyph {
+            x: (parent.width - self.width) / 2;
+            y: (parent.height - self.height) / 2;
+            width: 26px;
+            height: 26px;
+            source: root.icon;
+            size: 26px;
+            tint: Palette.accent-background;
+        }
+    }
+
+    VerticalLayout {
+        alignment: center;
+        spacing: 2px;
+
+        Text {
+            text: root.title;
+            color: Palette.foreground;
+            font-size: 22px;
+            font-weight: 600;
+        }
+
+        Text {
+            text: root.subtitle;
+            color: Palette.foreground;
+            opacity: 0.6;
+            font-size: 12px;
+            wrap: word-wrap;
+        }
+    }
+}
+
+// Shows the item's real icon, or the dock's lettered placeholder when there is none.
+export component ItemIcon inherits Rectangle {
+    in property <image> icon;
+    in property <bool> has-icon;
+    in property <string> glyph;
+    in property <color> tint;
+    in property <length> size: 24px;
+
+    min-width: root.size;
+    max-width: root.size;
+    min-height: root.size;
+    max-height: root.size;
+
+    if root.has-icon: Image {
+        width: parent.width;
+        height: parent.height;
+        source: root.icon;
+        image-fit: contain;
+    }
+
+    if !root.has-icon: Rectangle {
+        width: parent.width;
+        height: parent.height;
+        border-radius: root.size * 0.22;
+        background: root.tint;
+
+        Text {
+            width: parent.width;
+            height: parent.height;
+            text: root.glyph;
+            color: #ffffff;
+            font-size: root.size * 0.4;
+            font-weight: 600;
+            horizontal-alignment: center;
+            vertical-alignment: center;
+        }
+    }
+}
+
+export component StateIcon inherits Rectangle {
+    in property <string> title;
+    in property <string> help;
+    in property <image> icon;
+    in property <bool> has-icon;
+    in property <string> glyph;
+    in property <color> tint;
+    in property <string> source;
+    in property <string> change-label;
+    in property <string> reset-label;
+    callback change();
+    callback reset();
+
+    background: Palette.color-scheme == ColorScheme.dark ? #ffffff0a : #00000008;
+    border-radius: 8px;
+
+    HorizontalLayout {
+        padding: 10px;
+        spacing: 14px;
+
+        Rectangle {
+            min-width: 64px;
+            max-width: 64px;
+            min-height: 64px;
+            max-height: 64px;
+            border-radius: 10px;
+            background: Palette.color-scheme == ColorScheme.dark ? #ffffff0d : #0000000a;
+
+            ItemIcon {
+                x: (parent.width - self.width) / 2;
+                y: (parent.height - self.height) / 2;
+                icon: root.icon;
+                has-icon: root.has-icon;
+                glyph: root.glyph;
+                tint: root.tint;
+                size: 44px;
+            }
+        }
+
+        VerticalLayout {
+            alignment: center;
+            spacing: 6px;
+            horizontal-stretch: 1;
+
+            HorizontalLayout {
+                alignment: start;
+                spacing: 6px;
+
+                Text {
+                    text: root.title;
+                    color: Palette.foreground;
+                    font-weight: 600;
+                    vertical-alignment: center;
+                }
+
+                HelpBadge {
+                    help: root.help;
+                }
+            }
+
+            Text {
+                text: root.source == "" ? "Windows icon" : root.source;
+                color: Palette.foreground;
+                opacity: 0.6;
+                font-size: 12px;
+                overflow: elide;
+            }
+
+            HorizontalLayout {
+                alignment: start;
+                spacing: 6px;
+
+                Button {
+                    text: "Change…";
+                    icon: Icons.pick-image;
+                    icon-size: 16px;
+                    colorize-icon: true;
+                    accessible-label: root.change-label;
+                    clicked => {
+                        root.change();
+                    }
+                }
+
+                Button {
+                    text: "Reset";
+                    icon: Icons.reset;
+                    icon-size: 16px;
+                    colorize-icon: true;
+                    accessible-label: root.reset-label;
+                    enabled: root.source != "";
+                    clicked => {
+                        root.reset();
+                    }
+                }
+            }
+        }
+    }
+}
+
+export component FocusRequestEdit inherits LineEdit {
+    in-out property <bool> focus-requested;
+
+    init => {
+        if root.focus-requested {
+            root.focus-requested = false;
+            root.focus();
+        }
+    }
+
+    changed focus-requested => {
+        if root.focus-requested {
+            root.focus-requested = false;
+            root.focus();
+        }
+    }
+}
+
+export component ItemRow inherits Rectangle {
+    in property <DockItemView> item;
+    in property <bool> selected;
+    in property <int> index;
+    callback clicked();
+
+    height: 40px;
+    accessible-role: list-item;
+    accessible-label: root.item.label;
+    accessible-item-index: root.index;
+    accessible-item-selectable: true;
+    accessible-item-selected: root.selected;
+    accessible-action-default => {
+        root.clicked();
+    }
+
+    Rectangle {
+        x: 4px;
+        y: 2px;
+        width: parent.width - 8px;
+        height: parent.height - 4px;
+        border-radius: 6px;
+        background: root.selected ? Palette.accent-background.with-alpha(0.16) : touch.has-hover ? Palette.foreground.with-alpha(0.05) : transparent;
+
+        Rectangle {
+            x: 0px;
+            y: (parent.height - self.height) / 2;
+            width: 3px;
+            height: 16px;
+            border-radius: 1.5px;
+            background: Palette.accent-background;
+            visible: root.selected;
+        }
+
+        HorizontalLayout {
+            padding-left: 12px;
+            padding-right: 8px;
+            spacing: 10px;
+            alignment: start;
+
+            VerticalLayout {
+                alignment: center;
+
+                if !root.item.separator: ItemIcon {
+                    icon: root.item.icon;
+                    has-icon: root.item.has-icon;
+                    glyph: root.item.glyph;
+                    tint: root.item.tint;
+                    size: 24px;
+                }
+
+                if root.item.separator: Glyph {
+                    source: Icons.separator;
+                    size: 24px;
+                    tint: Palette.foreground.with-alpha(0.65);
+                }
+            }
+
+            Text {
+                text: root.item.label;
+                color: Palette.foreground;
+                opacity: root.item.target-missing ? 0.55 : 1;
+                vertical-alignment: center;
+                overflow: elide;
+                horizontal-stretch: 1;
+                accessible-role: none;
+            }
+
+            if root.item.target-missing: Glyph {
+                source: Icons.warning;
+                size: 16px;
+                tint: #d9a441;
+            }
+        }
+    }
+
+    touch := TouchArea {
+        clicked => {
+            root.clicked();
+        }
+    }
+}

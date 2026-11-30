@@ -1,0 +1,55 @@
+import { MenuIcon } from "types.slint";
+
+export global Icons {
+    out property <image> dock-settings: @image-url("icons/sliders-horizontal-duotone.svg");
+    out property <image> items: @image-url("icons/squares-four-duotone.svg");
+    out property <image> item-settings: @image-url("icons/note-pencil-duotone.svg");
+    out property <image> change-icon: @image-url("icons/image-duotone.svg");
+    out property <image> quit: @image-url("icons/power-duotone.svg");
+
+    out property <image> placement: @image-url("icons/monitor-duotone.svg");
+    out property <image> appearance: @image-url("icons/palette-duotone.svg");
+    out property <image> behavior: @image-url("icons/cursor-click-duotone.svg");
+    out property <image> stacks: @image-url("icons/stack-duotone.svg");
+
+    out property <image> program: @image-url("icons/app-window-duotone.svg");
+    out property <image> file: @image-url("icons/file-duotone.svg");
+    out property <image> folder: @image-url("icons/folder-duotone.svg");
+    out property <image> shell: @image-url("icons/desktop-duotone.svg");
+    out property <image> bin: @image-url("icons/trash-duotone.svg");
+
+    out property <image> help: @image-url("icons/question.svg");
+    out property <image> warning: @image-url("icons/warning.svg");
+    out property <image> add: @image-url("icons/plus.svg");
+    out property <image> add-program: @image-url("icons/file-plus.svg");
+    out property <image> add-folder: @image-url("icons/folder-plus.svg");
+    out property <image> separator: @image-url("icons/line-vertical.svg");
+    out property <image> add-separator: @image-url("icons/split-horizontal.svg");
+    out property <image> add-tool: @image-url("icons/toolbox.svg");
+    out property <image> move-up: @image-url("icons/arrow-up.svg");
+    out property <image> move-down: @image-url("icons/arrow-down.svg");
+    out property <image> remove: @image-url("icons/trash.svg");
+    out property <image> browse: @image-url("icons/folder-open.svg");
+    out property <image> pick-image: @image-url("icons/image.svg");
+    out property <image> reset: @image-url("icons/arrow-counter-clockwise.svg");
+    out property <image> export-config: @image-url("icons/upload-simple.svg");
+    out property <image> import-config: @image-url("icons/download-simple.svg");
+
+    out property <image> empty-bin: @image-url("icons/trash-duotone.svg");
+
+    public pure function menu(icon: MenuIcon) -> image {
+        if icon == MenuIcon.empty-bin {
+            return self.empty-bin;
+        }
+        if icon == MenuIcon.item-settings {
+            return self.item-settings;
+        }
+        if icon == MenuIcon.dock-settings {
+            return self.dock-settings;
+        }
+        if icon == MenuIcon.change-icon {
+            return self.change-icon;
+        }
+        self.quit
+    }
+}

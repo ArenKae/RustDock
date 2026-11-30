@@ -1,0 +1,189 @@
+import { Palette } from "std-widgets.slint";
+
+export struct NumberRange {
+    minimum: int,
+    maximum: int,
+}
+
+component StepButton inherits Rectangle {
+    in property <bool> up;
+    callback clicked();
+
+    width: 26px;
+    border-radius: 3px;
+    background: touch.pressed ? Palette.foreground.with-alpha(0.18) : touch.has-hover ? Palette.foreground.with-alpha(0.08) : transparent;
+
+    touch := TouchArea {
+        clicked => {
+            root.clicked();
+        }
+    }
+
+    if root.up: Path {
+        x: (parent.width - self.width) / 2;
+        y: (parent.height - self.height) / 2;
+        width: 10px;
+        height: 6px;
+        viewbox-width: 10;
+        viewbox-height: 6;
+        commands: "M 1 5 L 5 1 L 9 5";
+        stroke: Palette.foreground;
+        stroke-width: 1.2px;
+        fill: transparent;
+    }
+
+    if !root.up: Path {
+        x: (parent.width - self.width) / 2;
+        y: (parent.height - self.height) / 2;
+        width: 10px;
+        height: 6px;
+        viewbox-width: 10;
+        viewbox-height: 6;
+        commands: "M 1 1 L 5 5 L 9 1";
+        stroke: Palette.foreground;
+        stroke-width: 1.2px;
+        fill: transparent;
+    }
+}
+
+export component NumberField {
+    in property <string> name;
+    in property <string> unit;
+    in property <NumberRange> range: { minimum: 0, maximum: 100 };
+    in-out property <int> value;
+    callback committed();
+
+    min-width: 120px;
+    min-height: 32px;
+    horizontal-stretch: 0;
+    vertical-stretch: 0;
+    forward-focus: input;
+    accessible-role: spinbox;
+    accessible-label: root.name;
+    accessible-value: root.value;
+    accessible-value-minimum: root.range.minimum;
+    accessible-value-maximum: root.range.maximum;
+    accessible-value-step: 1;
+    accessible-action-set-value(text) => {
+        root.commit-text(text);
+    }
+    accessible-action-increment => {
+        root.step(1);
+    }
+    accessible-action-decrement => {
+        root.step(-1);
+    }
+
+    public function commit() {
+        root.commit-text(input.text);
+    }
+
+    function commit-text(text: string) {
+        if text.is-float() {
+            root.apply(text.to-float());
+        } else {
+            input.text = root.value;
+        }
+    }
+
+    // Typed text only becomes the value here, clamped into the range, so a half-typed
+    // number is never applied.
+    function apply(candidate: float) {
+        let clamped = clamp(Math.round(candidate), root.range.minimum, root.range.maximum);
+        input.text = clamped;
+        if clamped != root.value {
+            root.value = clamped;
+            root.committed();
+        }
+    }
+
+    function step(delta: int) {
+        root.apply(root.value + delta);
+    }
+
+    changed value => {
+        if !input.has-focus {
+            input.text = root.value;
+        }
+    }
+
+    TouchArea {
+        scroll-event(event) => {
+            if event.delta-y > 0 {
+                root.step(1);
+                return accept;
+            }
+            if event.delta-y < 0 {
+                root.step(-1);
+                return accept;
+            }
+            reject
+        }
+    }
+
+    Rectangle {
+        border-radius: 4px;
+        background: Palette.control-background;
+        border-width: 1px;
+        border-color: input.has-focus ? Palette.accent-background : Palette.border;
+
+        HorizontalLayout {
+            padding-left: 12px;
+            padding-right: 2px;
+            padding-top: 2px;
+            padding-bottom: 2px;
+            spacing: 2px;
+
+            input := TextInput {
+                text: root.value;
+                color: Palette.control-foreground;
+                selection-background-color: Palette.selection-background;
+                selection-foreground-color: Palette.selection-foreground;
+                vertical-alignment: center;
+                accessible-role: none;
+                accepted => {
+                    root.commit-text(self.text);
+                }
+                changed has-focus => {
+                    if !self.has-focus {
+                        root.commit-text(self.text);
+                    }
+                }
+                key-pressed(event) => {
+                    if event.text == Key.UpArrow {
+                        root.step(1);
+                        return accept;
+                    }
+                    if event.text == Key.DownArrow {
+                        root.step(-1);
+                        return accept;
+                    }
+                    reject
+                }
+            }
+
+            if root.unit != "": Text {
+                text: root.unit;
+                color: Palette.foreground;
+                opacity: 0.55;
+                font-size: 12px;
+                vertical-alignment: center;
+                accessible-role: none;
+            }
+
+            StepButton {
+                up: true;
+                clicked => {
+                    root.step(1);
+                }
+            }
+
+            StepButton {
+                up: false;
+                clicked => {
+                    root.step(-1);
+                }
+            }
+        }
+    }
+}

@@ -1,0 +1,102 @@
+import { DockTile } from "components/dock_tile.slint";
+import { DockItemView, WindowRect } from "types.slint";
+
+export component DockWindow inherits Window {
+    in property <[DockItemView]> items;
+    in property <length> icon-size: 48px;
+    in property <length> tile-padding: 2px;
+    in property <length> tile-spacing: 8px;
+    in property <length> dock-padding: 8px;
+    in property <length> separator-width: 12px;
+    in property <bool> vertical;
+
+    callback item-activated(int, WindowRect);
+    callback item-context(int, length, length);
+    callback item-hovered(int, WindowRect);
+    callback item-unhovered(int);
+    callback background-context(length, length);
+
+    title: "RustDock";
+    no-frame: true;
+    background: transparent;
+
+    TouchArea {
+        pointer-event(event) => {
+            if (event.button == PointerEventButton.right && event.kind == PointerEventKind.up) {
+                root.background-context(self.mouse-x, self.mouse-y);
+            }
+        }
+    }
+
+    if !root.vertical: HorizontalLayout {
+        padding: root.dock-padding;
+        spacing: root.tile-spacing;
+
+        for item in root.items: DockTile {
+            item: item;
+            icon-size: root.icon-size;
+            tile-padding: root.tile-padding;
+            separator-width: root.separator-width;
+            vertical: false;
+            activated => {
+                root.item-activated(item.id, {
+                    x: self.absolute-position.x,
+                    y: self.absolute-position.y,
+                    width: self.width,
+                    height: self.height,
+                });
+            }
+            context-requested(x, y) => {
+                root.item-context(item.id, self.absolute-position.x + x, self.absolute-position.y + y);
+            }
+            hover-changed(hovered) => {
+                if (hovered) {
+                    root.item-hovered(item.id, {
+                        x: self.absolute-position.x,
+                        y: self.absolute-position.y,
+                        width: self.width,
+                        height: self.height,
+                    });
+                } else {
+                    root.item-unhovered(item.id);
+                }
+            }
+        }
+    }
+
+    if root.vertical: VerticalLayout {
+        padding: root.dock-padding;
+        spacing: root.tile-spacing;
+
+        for item in root.items: DockTile {
+            item: item;
+            icon-size: root.icon-size;
+            tile-padding: root.tile-padding;
+            separator-width: root.separator-width;
+            vertical: true;
+            activated => {
+                root.item-activated(item.id, {
+                    x: self.absolute-position.x,
+                    y: self.absolute-position.y,
+                    width: self.width,
+                    height: self.height,
+                });
+            }
+            context-requested(x, y) => {
+                root.item-context(item.id, self.absolute-position.x + x, self.absolute-position.y + y);
+            }
+            hover-changed(hovered) => {
+                if (hovered) {
+                    root.item-hovered(item.id, {
+                        x: self.absolute-position.x,
+                        y: self.absolute-position.y,
+                        width: self.width,
+                        height: self.height,
+                    });
+                } else {
+                    root.item-unhovered(item.id);
+                }
+            }
+        }
+    }
+}

@@ -1,0 +1,39 @@
+export struct DockItemView {
+    id: int,
+    label: string,
+    glyph: string,
+    tint: color,
+    icon: image,
+    has-icon: bool,
+    target-missing: bool,
+    separator: bool,
+}
+
+export struct StackEntryView {
+    name: string,
+    icon: image,
+    has-icon: bool,
+    is-folder: bool,
+}
+
+export enum MenuIcon {
+    empty-bin,
+    item-settings,
+    dock-settings,
+    change-icon,
+    quit,
+}
+
+export struct MenuEntryView {
+    label: string,
+    destructive: bool,
+    enabled: bool,
+    icon: MenuIcon,
+}
+
+export struct WindowRect {
+    x: length,
+    y: length,
+    width: length,
+    height: length,
+}
