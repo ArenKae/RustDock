@@ -62,7 +62,7 @@ enum Presentation {
 
 pub fn startup(behavior: Behavior) -> Transition {
     let state = DockVisibilityState::resting(behavior);
-    let mut effects = presentation_effects(Presentation::Lowered, presentation(state, behavior));
+    let mut effects = presentation_effects(Presentation::Hidden, presentation(state, behavior));
     if trigger_armed(state, behavior) {
         effects.push(VisibilityEffect::ArmTrigger);
     }
@@ -192,6 +192,10 @@ pub fn trigger_armed(state: DockVisibilityState, behavior: Behavior) -> bool {
     state != DockVisibilityState::Suppressed && behavior != Behavior::AlwaysOnTop
 }
 
+pub fn writes_deferred(shown_once: bool, surface_visible: Option<bool>) -> bool {
+    shown_once && surface_visible == Some(false)
+}
+
 #[cfg(test)]
 mod tests {
     use super::DockVisibilityState::*;
@@ -252,10 +256,24 @@ mod tests {
     }
 
     #[test]
-    fn startup_reaches_the_resting_presentation_from_a_lowered_window() {
-        assert_eq!(startup(HOVER).effects, vec![ArmTrigger]);
-        assert_eq!(startup(AUTO_HIDE).effects, vec![Hide, ArmTrigger]);
-        assert_eq!(startup(ON_TOP).effects, vec![RaiseTopmost]);
+    fn startup_reaches_the_resting_presentation_from_a_hidden_window() {
+        assert_eq!(startup(HOVER).effects, vec![Show, Lower, ArmTrigger]);
+        assert_eq!(startup(AUTO_HIDE).effects, vec![ArmTrigger]);
+        assert_eq!(startup(ON_TOP).effects, vec![Show, RaiseTopmost]);
+    }
+
+    #[test]
+    fn writes_reach_a_dock_that_slint_has_never_shown() {
+        for visible in [None, Some(false), Some(true)] {
+            assert!(!writes_deferred(false, visible), "{visible:?}");
+        }
+    }
+
+    #[test]
+    fn writes_wait_while_a_shown_dock_is_hidden() {
+        assert!(writes_deferred(true, Some(false)));
+        assert!(!writes_deferred(true, Some(true)));
+        assert!(!writes_deferred(true, None));
     }
 
     #[test]
@@ -556,7 +574,7 @@ mod tests {
             let context = format!("startup under {behavior:?}");
             let result = startup(behavior);
             let mut dock = FakeDock {
-                visible: true,
+                visible: false,
                 topmost: false,
                 timer_running: false,
                 popups_open: false,

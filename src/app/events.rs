@@ -69,7 +69,6 @@ pub enum AppEvent {
     SurfaceReady {
         handle: isize,
     },
-    DockPainted,
     FullscreenChanged,
     FullscreenRecheck,
     ProbesFinished,

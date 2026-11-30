@@ -17,7 +17,6 @@ use tracing::{debug, error, info, warn};
 use super::backend::WindowRoles;
 use super::dispatcher::Dispatcher;
 use super::events::{AppEvent, LogicalRect};
-use super::first_paint::FirstPaint;
 use super::geometry::{
     self, DOCK_PADDING, DockContent, DockLayout, MonitorMatch, Point, Rect, Screen, Size,
     TILE_PADDING,
@@ -30,7 +29,7 @@ use super::theme::{frame_look, system_dark};
 use super::view::{self, ItemIcon};
 use super::visibility::{self, DockVisibilityState, VisibilityEffect, VisibilityEvent};
 use crate::DockWindow;
-use crate::model::config::{Behavior, Config, MonitorPreference};
+use crate::model::config::{Config, MonitorPreference};
 use crate::model::dock_item::ItemId;
 use crate::model::presets;
 use crate::platform::windows::Rect as PlatformRect;
@@ -46,7 +45,6 @@ use crate::services::reachability::Reachability;
 
 const VERIFY_DELAY: Duration = Duration::from_millis(300);
 const FULLSCREEN_SETTLE: Duration = Duration::from_millis(400);
-const PAINT_FALLBACK: Duration = Duration::from_millis(1500);
 const MAX_REAPPLY: u32 = 3;
 
 pub struct Persistence {
@@ -108,9 +106,7 @@ pub struct App {
     icons: IconCache<Image>,
     icon_px: u32,
     dock_stale: Cell<bool>,
-    startup_hidden: bool,
-    first_paint: FirstPaint,
-    paint_timer: Timer,
+    shown_once: bool,
 }
 
 impl App {
@@ -124,7 +120,6 @@ impl App {
         platform: PlatformHandles,
     ) -> Self {
         let visibility = DockVisibilityState::resting(config.dock.behavior);
-        let startup_hidden = config.dock.behavior == Behavior::AutoHide;
         let app = Self {
             config,
             persistence,
@@ -160,9 +155,7 @@ impl App {
             icons: IconCache::new(),
             icon_px: 0,
             dock_stale: Cell::new(false),
-            startup_hidden,
-            first_paint: FirstPaint::new(startup_hidden),
-            paint_timer: Timer::default(),
+            shown_once: false,
         };
         app.present_layout();
         app.dock.set_items(view::dock_items(&app.config.items, &[]));
@@ -205,7 +198,6 @@ impl App {
         debug!(?event, "event");
         match event {
             AppEvent::SurfaceReady { handle } => self.attach_surface(handle),
-            AppEvent::DockPainted => self.dock_painted(),
             AppEvent::SessionEnding => self.shutdown("session ending", false),
             AppEvent::FullscreenChanged => {
                 self.check_fullscreen();
@@ -597,37 +589,20 @@ impl App {
     // Slint keeps repainting a window it believes is visible until the paint arrives, and a window
     // hidden with SetWindowPos never gets one; changes wait until the dock is shown instead.
     fn defer_while_hidden(&self) -> bool {
-        let hidden = self.startup_hidden
-            || self
-                .surface
-                .as_ref()
-                .is_some_and(|surface| !surface.is_visible());
+        let visible = self.surface.as_ref().map(DockSurface::is_visible);
+        let hidden = visibility::writes_deferred(self.shown_once, visible);
         if hidden {
             self.dock_stale.set(true);
         }
         hidden
     }
 
-    // Under auto-hide Slint still shows the window once at startup and the hide only follows when
-    // its handle is known, so it starts as a transparent 1x1 window. It has to stay on screen until
-    // it has painted: a window hidden before its first paint leaves Slint redrawing at the refresh
-    // rate for good.
-    pub fn park_for_startup(&self) {
-        if self.startup_hidden {
-            let dock = self.placement.as_ref().map_or((0, 0), |placement| {
-                (placement.layout.dock.left, placement.layout.dock.top)
-            });
-            let window = self.dock.window();
-            window.set_position(PhysicalPosition::new(dock.0, dock.1));
-            window.set_size(PhysicalSize::new(1, 1));
-        }
-    }
-
-    fn dock_painted(&mut self) {
-        self.paint_timer.stop();
-        if self.first_paint.painted() {
-            self.change_surface("hidden", DockSurface::hide);
-        }
+    // Slint creates the window hidden and shows it only here, after its final bounds are written.
+    fn first_show(&mut self) {
+        self.shown_once = true;
+        self.write_bounds();
+        self.change_surface("shown", |_| self.dock.show());
+        self.schedule_verify();
     }
 
     fn apply_placement(&self) {
@@ -734,13 +709,6 @@ impl App {
                 self.apply_dock_bounds();
                 self.change_surface("lowered", DockSurface::lower);
                 self.start_visibility();
-                if self.startup_hidden {
-                    let events = self.events.clone();
-                    self.paint_timer
-                        .start(TimerMode::SingleShot, PAINT_FALLBACK, move || {
-                            events.post(AppEvent::DockPainted)
-                        });
-                }
                 self.schedule_verify();
                 self.register_fullscreen_sources();
                 self.check_fullscreen();
@@ -803,9 +771,8 @@ impl App {
                     popup.close("dock suppressed");
                 }
             }
+            VisibilityEffect::Show if !self.shown_once => self.first_show(),
             VisibilityEffect::Show => {
-                self.startup_hidden = false;
-                self.first_paint.shown();
                 let stale = self.dock_stale.take();
                 if stale {
                     self.write_layout();
@@ -818,11 +785,7 @@ impl App {
                     self.schedule_verify();
                 }
             }
-            VisibilityEffect::Hide => {
-                if self.first_paint.hide_now() {
-                    self.change_surface("hidden", DockSurface::hide);
-                }
-            }
+            VisibilityEffect::Hide => self.change_surface("hidden", DockSurface::hide),
             VisibilityEffect::RaiseTopmost => self.change_surface("raised", DockSurface::raise),
             VisibilityEffect::Lower => self.change_surface("lowered", DockSurface::lower),
             VisibilityEffect::ArmTrigger | VisibilityEffect::DisarmTrigger => self.sync_trigger(),

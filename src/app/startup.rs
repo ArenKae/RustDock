@@ -1,4 +1,4 @@
-use std::cell::{Cell, RefCell};
+use std::cell::RefCell;
 use std::env;
 use std::error::Error;
 use std::hash::{DefaultHasher, Hash, Hasher};
@@ -133,8 +133,6 @@ pub fn run(options: Options) -> Result<(), Box<dyn Error>> {
         }
     });
     app.borrow_mut().place();
-    app.borrow().park_for_startup();
-    dock.show()?;
     watch_surface(&dock, &dispatcher)?;
 
     slint::run_event_loop_until_quit()?;
@@ -320,16 +318,12 @@ fn forward_dock_callbacks(dock: &DockWindow, dispatcher: &Dispatcher<AppEvent>) 
 
 fn forward_dock_window_events(dock: &DockWindow, dispatcher: &Dispatcher<AppEvent>) {
     let events = dispatcher.clone();
-    let painted = Cell::new(false);
     dock.window().on_winit_window_event(move |_, event| {
         match event {
             WindowEvent::CursorEntered { .. } => events.post(AppEvent::DockEntered),
             WindowEvent::CursorLeft { .. } => events.post(AppEvent::DockLeft),
             WindowEvent::ScaleFactorChanged { .. } => events.post(AppEvent::ScaleChanged),
             WindowEvent::ThemeChanged(_) => events.post(AppEvent::SystemThemeChanged),
-            WindowEvent::RedrawRequested if !painted.replace(true) => {
-                events.post(AppEvent::DockPainted)
-            }
             _ => {}
         }
         EventResult::Propagate

@@ -2,7 +2,6 @@ mod backend;
 mod controller;
 mod dispatcher;
 mod events;
-mod first_paint;
 #[allow(dead_code)]
 mod geometry;
 mod label;
