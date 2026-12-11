@@ -223,7 +223,8 @@ try {
                 Add-Check 'rustdock survives the failed launch' (-not $rustdock.HasExited)
             }
         }
-        Add-Check "dock never took the foreground ($label)" ([TestNative]::GetForegroundWindow() -ne $dock)
+        $released = Wait-Until { [TestNative]::GetForegroundWindow() -ne $dock } 6
+        Add-Check "the dock does not keep the foreground ($label)" ([bool]$released)
         Start-Sleep -Milliseconds 600
     }
 

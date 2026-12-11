@@ -79,6 +79,8 @@ pub enum AppEvent {
     TriggerLeft,
     DockEntered,
     DockLeft,
+    DockFocused,
+    FocusReturnElapsed,
     LowerTimerElapsed,
     DisplayChanged,
     WorkAreaChanged,

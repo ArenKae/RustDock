@@ -322,6 +322,7 @@ fn forward_dock_window_events(dock: &DockWindow, dispatcher: &Dispatcher<AppEven
         match event {
             WindowEvent::CursorEntered { .. } => events.post(AppEvent::DockEntered),
             WindowEvent::CursorLeft { .. } => events.post(AppEvent::DockLeft),
+            WindowEvent::Focused(true) => events.post(AppEvent::DockFocused),
             WindowEvent::ScaleFactorChanged { .. } => events.post(AppEvent::ScaleChanged),
             WindowEvent::ThemeChanged(_) => events.post(AppEvent::SystemThemeChanged),
             _ => {}

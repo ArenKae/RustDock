@@ -1,4 +1,5 @@
 mod edits;
+mod foreground;
 mod labels;
 mod popups;
 mod transfer;
@@ -17,6 +18,7 @@ use tracing::{debug, error, info, warn};
 use super::backend::WindowRoles;
 use super::dispatcher::Dispatcher;
 use super::events::{AppEvent, LogicalRect};
+use super::focus::FocusReturn;
 use super::geometry::{
     self, DOCK_PADDING, DockContent, DockLayout, MonitorMatch, Point, Rect, Screen, Size,
     TILE_PADDING,
@@ -97,6 +99,8 @@ pub struct App {
     label: Option<HoverLabel>,
     hovered: Option<(ItemId, LogicalRect)>,
     missing_targets: Vec<ItemId>,
+    focus_return: FocusReturn,
+    focus_timer: Timer,
     surface: Option<DockSurface>,
     placement: Option<Placement>,
     visibility: DockVisibilityState,
@@ -146,6 +150,8 @@ impl App {
             label: None,
             hovered: None,
             missing_targets: Vec::new(),
+            focus_return: FocusReturn::default(),
+            focus_timer: Timer::default(),
             surface: None,
             placement: None,
             visibility,
@@ -200,6 +206,7 @@ impl App {
             AppEvent::SurfaceReady { handle } => self.attach_surface(handle),
             AppEvent::SessionEnding => self.shutdown("session ending", false),
             AppEvent::FullscreenChanged => {
+                self.observe_foreground();
                 self.check_fullscreen();
                 self.dismiss_unfocused_popup();
                 self.schedule_fullscreen_check();
@@ -211,15 +218,20 @@ impl App {
             }
             AppEvent::ShellRestarted => self.shell_restarted(),
             AppEvent::TrayAction(action) => self.menu_action(action),
-            AppEvent::TriggerEntered | AppEvent::DockEntered => {
-                self.drive(VisibilityEvent::PointerEntered)
+            AppEvent::TriggerEntered => self.drive(VisibilityEvent::PointerEntered),
+            AppEvent::DockEntered => {
+                self.sync_click_activation(true);
+                self.drive(VisibilityEvent::PointerEntered);
             }
             AppEvent::TriggerLeft => self.drive(VisibilityEvent::PointerLeft),
             AppEvent::DockLeft => {
                 self.hovered = None;
+                self.sync_click_activation(false);
                 self.drive(VisibilityEvent::PointerLeft);
                 self.update_label();
             }
+            AppEvent::DockFocused => self.dock_focused(),
+            AppEvent::FocusReturnElapsed => self.return_focus(),
             AppEvent::ItemHovered { id, anchor } => {
                 self.hovered = Some((id, anchor));
                 self.update_label();
@@ -269,6 +281,7 @@ impl App {
 
     pub fn place(&mut self) {
         self.hovered = None;
+        self.sync_click_activation(false);
         self.close_popup("layout changed", false);
         self.update_label();
         let screens: Vec<Screen> = monitor::enumerate().iter().map(screen_of).collect();
@@ -392,6 +405,7 @@ impl App {
             self.verify_timer.stop();
             self.commit_timer.stop();
             self.fullscreen_timer.stop();
+            self.focus_timer.stop();
             if let Err(error) = self.trigger.hide() {
                 warn!(%error, "trigger could not be disarmed");
             }
@@ -705,6 +719,7 @@ impl App {
             Ok(surface) => {
                 info!(hwnd = format_args!("{handle:#x}"), "dock surface attached");
                 self.surface = Some(surface);
+                self.observe_foreground();
                 self.present_theme();
                 self.apply_dock_bounds();
                 self.change_surface("lowered", DockSurface::lower);

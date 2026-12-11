@@ -1,8 +1,9 @@
-use std::cell::Cell;
+use std::cell::{Cell, RefCell};
 use std::ffi::c_void;
 
 use ::windows::Win32::Foundation::{HWND, LPARAM, LRESULT, POINT, RECT, WPARAM};
 use ::windows::Win32::Graphics::Dwm::{DWMWA_CLOAKED, DwmGetWindowAttribute};
+use ::windows::Win32::Graphics::Gdi::ScreenToClient;
 use ::windows::Win32::System::LibraryLoader::GetModuleHandleW;
 use ::windows::Win32::UI::HiDpi::GetSystemMetricsForDpi;
 use ::windows::Win32::UI::Shell::{DefSubclassProc, RemoveWindowSubclass, SetWindowSubclass};
@@ -10,12 +11,12 @@ use ::windows::Win32::UI::WindowsAndMessaging::{
     GW_HWNDNEXT, GWL_EXSTYLE, GWL_STYLE, GetClassNameW, GetCursorPos, GetForegroundWindow,
     GetTopWindow, GetWindow, GetWindowLongPtrW, GetWindowRect, GetWindowThreadProcessId, HICON,
     HWND_NOTOPMOST, HWND_TOPMOST, ICON_BIG, ICON_SMALL, IMAGE_ICON, IsIconic, IsWindow,
-    IsWindowVisible, LR_SHARED, LoadImageW, MA_NOACTIVATE, SET_WINDOW_POS_FLAGS, SM_CXICON,
-    SM_CXSMICON, SM_CYICON, SM_CYSMICON, STYLESTRUCT, SWP_FRAMECHANGED, SWP_HIDEWINDOW,
+    IsWindowVisible, LR_SHARED, LoadImageW, MA_ACTIVATE, MA_NOACTIVATE, SET_WINDOW_POS_FLAGS,
+    SM_CXICON, SM_CXSMICON, SM_CYICON, SM_CYSMICON, STYLESTRUCT, SWP_FRAMECHANGED, SWP_HIDEWINDOW,
     SWP_NOACTIVATE, SWP_NOMOVE, SWP_NOOWNERZORDER, SWP_NOSIZE, SWP_NOZORDER, SWP_SHOWWINDOW,
     SYSTEM_METRICS_INDEX, SendMessageW, SetForegroundWindow, SetWindowLongPtrW, SetWindowPos,
-    WM_MOUSEACTIVATE, WM_NCDESTROY, WM_SETICON, WM_STYLECHANGING, WS_CAPTION, WS_EX_APPWINDOW,
-    WS_EX_NOACTIVATE, WS_EX_TOOLWINDOW, WS_EX_TOPMOST, WS_MAXIMIZE,
+    WM_LBUTTONDOWN, WM_MOUSEACTIVATE, WM_NCDESTROY, WM_SETICON, WM_STYLECHANGING, WS_CAPTION,
+    WS_EX_APPWINDOW, WS_EX_NOACTIVATE, WS_EX_TOOLWINDOW, WS_EX_TOPMOST, WS_MAXIMIZE,
 };
 use ::windows::core::{Error, PCWSTR, Result};
 
@@ -29,6 +30,7 @@ const SHELL_SURFACE_CLASSES: [&str; 4] = [
     "Shell_TrayWnd",
     "Shell_SecondaryTrayWnd",
 ];
+const SHELL_FLYOUT_CLASS: &str = "Windows.UI.Core.CoreWindow";
 const Z_ORDER_ONLY: SET_WINDOW_POS_FLAGS =
     SET_WINDOW_POS_FLAGS(SWP_NOACTIVATE.0 | SWP_NOMOVE.0 | SWP_NOSIZE.0 | SWP_NOOWNERZORDER.0);
 const VISIBILITY_ONLY: SET_WINDOW_POS_FLAGS = SET_WINDOW_POS_FLAGS(
@@ -39,6 +41,58 @@ struct StyleGuard {
     required: u32,
     forbidden: u32,
     corrections: Cell<u32>,
+    launch_tiles: RefCell<Vec<Rect>>,
+}
+
+impl StyleGuard {
+    fn click_activation(&self) -> bool {
+        !self.launch_tiles.borrow().is_empty()
+    }
+
+    fn enforced(&self, style: u32) -> u32 {
+        enforced_style(
+            style,
+            self.required,
+            self.forbidden,
+            self.click_activation(),
+        )
+    }
+
+    fn pressed_on_launch_tile(&self, hwnd: HWND) -> bool {
+        let tiles = self.launch_tiles.borrow();
+        if tiles.is_empty() {
+            return false;
+        }
+        let mut point = POINT::default();
+        if unsafe { GetCursorPos(&mut point) }.is_err()
+            || !unsafe { ScreenToClient(hwnd, &mut point) }.as_bool()
+        {
+            return false;
+        }
+        let point = Point {
+            x: point.x,
+            y: point.y,
+        };
+        tiles.iter().any(|tile| tile.contains(point))
+    }
+}
+
+fn enforced_style(style: u32, required: u32, forbidden: u32, click_activation: bool) -> u32 {
+    let wanted = (style | required) & !forbidden;
+    if click_activation {
+        wanted & !WS_EX_NOACTIVATE.0
+    } else {
+        wanted
+    }
+}
+
+// Only a left press on a launch tile activates; other mouse activations stay MA_NOACTIVATE.
+fn mouse_activation(on_launch_tile: bool, mouse_message: u32) -> u32 {
+    if on_launch_tile && mouse_message == WM_LBUTTONDOWN {
+        MA_ACTIVATE
+    } else {
+        MA_NOACTIVATE
+    }
 }
 
 pub struct DockSurface {
@@ -53,6 +107,7 @@ impl DockSurface {
             required: (WS_EX_NOACTIVATE | WS_EX_TOOLWINDOW).0,
             forbidden: WS_EX_APPWINDOW.0,
             corrections: Cell::new(0),
+            launch_tiles: RefCell::new(Vec::new()),
         });
         let guard_data = std::ptr::from_ref::<StyleGuard>(&guard) as usize;
         let installed =
@@ -65,8 +120,28 @@ impl DockSurface {
         Ok(surface)
     }
 
+    pub fn handle(&self) -> isize {
+        self.hwnd.0 as isize
+    }
+
     pub fn ex_style(&self) -> u32 {
         ex_style(self.hwnd)
+    }
+
+    pub fn set_launch_tiles(&self, tiles: Vec<Rect>) -> Result<()> {
+        let enabled = !tiles.is_empty();
+        let was_enabled = self.guard.click_activation();
+        *self.guard.launch_tiles.borrow_mut() = tiles;
+        if enabled == was_enabled {
+            return Ok(());
+        }
+        let wanted = self.guard.enforced(self.ex_style());
+        unsafe { SetWindowLongPtrW(self.hwnd, GWL_EXSTYLE, wanted as isize) };
+        if self.ex_style() == wanted {
+            Ok(())
+        } else {
+            Err(Error::from_thread())
+        }
     }
 
     pub fn is_topmost(&self) -> bool {
@@ -135,7 +210,7 @@ impl DockSurface {
 
     fn enforce_styles(&self) -> Result<()> {
         let current = self.ex_style();
-        let wanted = (current | self.guard.required) & !self.guard.forbidden;
+        let wanted = self.guard.enforced(current);
         if wanted == current {
             return Ok(());
         }
@@ -176,6 +251,18 @@ pub fn restore_foreground(handle: isize) -> bool {
         && unsafe { IsWindow(Some(hwnd)) }.as_bool()
         && unsafe { IsWindowVisible(hwnd) }.as_bool()
         && unsafe { SetForegroundWindow(hwnd) }.as_bool()
+}
+
+pub fn is_app_window(handle: isize) -> bool {
+    let hwnd = hwnd_of(handle);
+    handle != 0
+        && unsafe { IsWindow(Some(hwnd)) }.as_bool()
+        && unsafe { IsWindowVisible(hwnd) }.as_bool()
+        && !unsafe { IsIconic(hwnd) }.as_bool()
+        && !is_cloaked(hwnd)
+        && !belongs_to_current_process(hwnd)
+        && !is_shell_surface(hwnd)
+        && class_name(hwnd) != SHELL_FLYOUT_CLASS
 }
 
 pub fn mark_tool_window(handle: isize) -> Result<()> {
@@ -356,11 +443,14 @@ fn class_name(hwnd: HWND) -> String {
 }
 
 pub fn foreground_class() -> String {
-    let foreground = unsafe { GetForegroundWindow() };
-    if foreground.is_invalid() {
+    class_of(foreground_window_id())
+}
+
+pub fn class_of(handle: isize) -> String {
+    if handle == 0 {
         return "none".to_owned();
     }
-    class_name(foreground)
+    class_name(hwnd_of(handle))
 }
 
 // The guard lives in a Box owned by DockSurface, which removes this subclass before dropping it;
@@ -375,11 +465,17 @@ unsafe extern "system" fn guard_proc(
 ) -> LRESULT {
     unsafe {
         match id {
-            WM_MOUSEACTIVATE => return LRESULT(MA_NOACTIVATE as isize),
+            WM_MOUSEACTIVATE => {
+                let guard = &*(guard_data as *const StyleGuard);
+                let mouse_message = (lparam.0 as u32) >> 16;
+                let on_launch_tile =
+                    mouse_message == WM_LBUTTONDOWN && guard.pressed_on_launch_tile(hwnd);
+                return LRESULT(mouse_activation(on_launch_tile, mouse_message) as isize);
+            }
             WM_STYLECHANGING if wparam.0 as i32 == GWL_EXSTYLE.0 => {
                 let guard = &*(guard_data as *const StyleGuard);
                 let change = &mut *(lparam.0 as *mut STYLESTRUCT);
-                let wanted = (change.styleNew | guard.required) & !guard.forbidden;
+                let wanted = guard.enforced(change.styleNew);
                 if wanted != change.styleNew {
                     tracing::debug!(
                         requested = format_args!("{:#x}", change.styleNew),
@@ -445,5 +541,52 @@ mod tests {
     #[test]
     fn a_captionless_maximized_window_is_fullscreen() {
         assert!(is_fullscreen_frame(MONITOR, MONITOR, POPUP | WS_MAXIMIZE.0));
+    }
+
+    const REQUIRED: u32 = WS_EX_NOACTIVATE.0 | WS_EX_TOOLWINDOW.0;
+    const LAYERED: u32 = 0x0008_0000;
+
+    #[test]
+    fn the_guard_keeps_the_dock_unactivatable_by_default() {
+        let style = enforced_style(
+            LAYERED | WS_EX_APPWINDOW.0,
+            REQUIRED,
+            WS_EX_APPWINDOW.0,
+            false,
+        );
+        assert_eq!(style, LAYERED | REQUIRED);
+    }
+
+    #[test]
+    fn click_activation_drops_only_the_no_activate_bit() {
+        let style = enforced_style(
+            LAYERED | WS_EX_NOACTIVATE.0 | WS_EX_APPWINDOW.0,
+            REQUIRED,
+            WS_EX_APPWINDOW.0,
+            true,
+        );
+        assert_eq!(style, LAYERED | WS_EX_TOOLWINDOW.0);
+    }
+
+    #[test]
+    fn only_a_left_press_activates_and_only_when_allowed() {
+        const WM_MOUSEMOVE: u32 = 0x0200;
+        const WM_RBUTTONDOWN: u32 = 0x0204;
+        const WM_MBUTTONDOWN: u32 = 0x0207;
+        assert_eq!(mouse_activation(true, WM_LBUTTONDOWN), MA_ACTIVATE);
+        for message in [WM_MOUSEMOVE, WM_RBUTTONDOWN, WM_MBUTTONDOWN] {
+            assert_eq!(
+                mouse_activation(true, message),
+                MA_NOACTIVATE,
+                "{message:#x}"
+            );
+        }
+        for message in [WM_LBUTTONDOWN, WM_MOUSEMOVE, WM_RBUTTONDOWN] {
+            assert_eq!(
+                mouse_activation(false, message),
+                MA_NOACTIVATE,
+                "{message:#x}"
+            );
+        }
     }
 }

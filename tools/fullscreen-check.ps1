@@ -333,7 +333,7 @@ function Test-StartMenu([ValidateSet('menu', 'stack')] [string] $Case) {
         Start-Sleep -Milliseconds 2500
         Add-Check $name "the $Case is still open 2.5 s later" ([TestNative]::IsWindowVisible($popup))
         Add-Check $name 'the dock is still raised' (Test-Topmost $run.Dock)
-        Add-Check $name 'the Start menu kept the foreground' (Test-StartMenuForeground)
+        Add-Check $name "the $Case takes the foreground and the Start menu closes" ([TestNative]::GetForegroundWindow() -eq $popup -and -not (Test-StartMenuForeground)) "foreground=$([TestNative]::ClassOf([TestNative]::GetForegroundWindow()))"
 
         $outside = [pscustomobject]@{ X = $target.Right - 60; Y = $target.Top + 60 }
         if ($Case -eq 'stack' -and [TestNative]::RootWindowAt($outside.X, $outside.Y) -eq $probe.Window) {

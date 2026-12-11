@@ -2,6 +2,7 @@ mod backend;
 mod controller;
 mod dispatcher;
 mod events;
+mod focus;
 #[allow(dead_code)]
 mod geometry;
 mod label;

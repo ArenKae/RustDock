@@ -220,7 +220,8 @@ foreach ($monitorIndex in $Monitors) {
                 }
             } 8
             Add-Check "$($case.Name) opens its Shell window" ($null -ne $window) ("title='{0}'" -f $(if ($window) { [TestNative]::TitleOf($window) } else { '' }))
-            Add-Check "dock never took the foreground ($($case.Name))" ([TestNative]::GetForegroundWindow() -ne $dock)
+            $released = Wait-Until { [TestNative]::GetForegroundWindow() -ne $dock } 6
+            Add-Check "the dock does not keep the foreground ($($case.Name))" ([bool]$released)
             Close-Window $window
             Start-Sleep -Milliseconds 700
         }
