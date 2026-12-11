@@ -23,10 +23,10 @@ use ::windows::Win32::UI::WindowsAndMessaging::{
     ASFW_ANY, AllowSetForegroundWindow, SW_SHOWNORMAL,
 };
 use ::windows::core::{HSTRING, PCWSTR, w};
-use tracing::{debug, info, warn};
+use tracing::{info, warn};
 
 use super::com::Apartment;
-use super::{Rect, explorer_window, picker};
+use super::{Rect, explorer_window, picker, window};
 
 const DRIVE_REMOTE: u32 = 4;
 const DRIVE_CDROM: u32 = 5;
@@ -196,10 +196,19 @@ pub fn recycle_bin_items() -> io::Result<u64> {
     Ok(u64::try_from(info.i64NumItems).unwrap_or(0))
 }
 
-pub fn empty_recycle_bin() -> io::Result<()> {
-    if let Err(error) = unsafe { AllowSetForegroundWindow(ASFW_ANY) } {
-        debug!(%error, "foreground rights not transferred to the confirmation dialog");
+fn grant_foreground_rights(recipient: &str) -> bool {
+    match unsafe { AllowSetForegroundWindow(ASFW_ANY) } {
+        Ok(()) => true,
+        Err(error) => {
+            let foreground = window::foreground_class();
+            warn!(%error, %foreground, "foreground rights not transferred to {recipient}");
+            false
+        }
     }
+}
+
+pub fn empty_recycle_bin() -> io::Result<()> {
+    grant_foreground_rights("the confirmation dialog");
     thread::Builder::new()
         .name("rustdock-empty-bin".to_owned())
         .spawn(|| {
@@ -218,10 +227,17 @@ pub fn empty_recycle_bin() -> io::Result<()> {
     Ok(())
 }
 
+struct ClickGrant {
+    foreground: String,
+    granted: bool,
+}
+
 pub fn launch(request: LaunchRequest, area: Option<Rect>) -> io::Result<()> {
-    if let Err(error) = unsafe { AllowSetForegroundWindow(ASFW_ANY) } {
-        debug!(%error, "foreground rights not transferred to the launched process");
-    }
+    let foreground = window::foreground_class();
+    let click = ClickGrant {
+        granted: grant_foreground_rights("the launched process"),
+        foreground,
+    };
     if let Some(area) = area.filter(|_| may_open_explorer(&request))
         && let Err(error) = explorer_window::arrange_next(area)
     {
@@ -229,7 +245,7 @@ pub fn launch(request: LaunchRequest, area: Option<Rect>) -> io::Result<()> {
     }
     thread::Builder::new()
         .name("rustdock-launch".to_owned())
-        .spawn(move || execute(&request, area))?;
+        .spawn(move || execute(&request, area, &click))?;
     Ok(())
 }
 
@@ -238,7 +254,12 @@ fn may_open_explorer(request: &LaunchRequest) -> bool {
     request.id_list || !file.ends_with(".exe") || file.ends_with("explorer.exe")
 }
 
-fn execute(request: &LaunchRequest, area: Option<Rect>) {
+fn shell_execute(info: &mut SHELLEXECUTEINFOW) -> (::windows::core::Result<()>, bool) {
+    let outcome = unsafe { ShellExecuteExW(info) };
+    (outcome, grant_foreground_rights("the launched process"))
+}
+
+fn execute(request: &LaunchRequest, area: Option<Rect>, click: &ClickGrant) {
     let _apartment = match Apartment::initialize_single_threaded() {
         Ok(apartment) => Some(apartment),
         Err(error) => {
@@ -276,15 +297,23 @@ fn execute(request: &LaunchRequest, area: Option<Rect>) {
             }
         }
     }
-    let outcome = match area {
+    let (outcome, granted_after) = match area {
         Some(area) => picker::run_centered(area, |owner| {
             if let Some(owner) = owner {
                 info.hwnd = owner;
             }
-            unsafe { ShellExecuteExW(&mut info) }
+            shell_execute(&mut info)
         }),
-        None => unsafe { ShellExecuteExW(&mut info) },
+        None => shell_execute(&mut info),
     };
+    info!(
+        file = %request.file,
+        foreground_at_click = %click.foreground,
+        granted_at_click = click.granted,
+        granted_after_launch = granted_after,
+        foreground_after_launch = %window::foreground_class(),
+        "foreground rights"
+    );
     match outcome {
         Ok(()) => info!(file = %request.file, "launched"),
         Err(error) => warn!(file = %request.file, %error, "launch failed"),

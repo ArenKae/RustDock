@@ -346,10 +346,21 @@ fn belongs_to_current_process(hwnd: HWND) -> bool {
 }
 
 fn is_shell_surface(hwnd: HWND) -> bool {
-    let mut buffer = [0u16; 64];
+    SHELL_SURFACE_CLASSES.contains(&class_name(hwnd).as_str())
+}
+
+fn class_name(hwnd: HWND) -> String {
+    let mut buffer = [0u16; 256];
     let length = unsafe { GetClassNameW(hwnd, &mut buffer) }.max(0) as usize;
-    let class = String::from_utf16_lossy(&buffer[..length]);
-    SHELL_SURFACE_CLASSES.contains(&class.as_str())
+    String::from_utf16_lossy(&buffer[..length])
+}
+
+pub fn foreground_class() -> String {
+    let foreground = unsafe { GetForegroundWindow() };
+    if foreground.is_invalid() {
+        return "none".to_owned();
+    }
+    class_name(foreground)
 }
 
 // The guard lives in a Box owned by DockSurface, which removes this subclass before dropping it;
