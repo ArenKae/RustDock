@@ -38,24 +38,24 @@ It stays out of your way. By default the dock rests behind your windows and rise
 
 ## Principles
 
-- **Small and native** — one Rust executable (with the two Visual C++ runtime DLLs it ships with) and no installer. No framework to install, no service, no shell replacement: it is a normal window that behaves like one, on every monitor and at every DPI.
-- **Quiet when idle** — built on events, not polling. At rest it uses effectively no CPU and about 8 MB of private memory, and opening and closing folder stacks 200 times in a row did not make it grow.
-- **Simple, with the knobs that matter** — placement, icon size, spacing, labels and how the dock shows up. That is the whole customisation story: there is no skin engine to learn, only one look in a light or dark variant.
-- **Private and offline** — no network code at all: no telemetry, no account, no update check. Its settings are one JSON file that you can read, edit and back up.
-- **Open source** — the whole code is here, with nothing hidden in a binary blob, and the scope is kept deliberately small.
+- **Small and native** : one Rust executable (with the two Visual C++ runtime DLLs it ships with) and no installer. No framework to install, no service, no shell replacement: it is a normal window that behaves like one, on every monitor and at every DPI.
+- **Quiet when idle** : built on events, not polling. At rest it uses effectively no CPU and about 8 MB of private memory, and opening and closing folder stacks 200 times in a row does not make it grow.
+- **Simple, with the knobs that matter** : placement, icon size, spacing, labels and how the dock shows up. That is the whole customisation story: there is no skin engine to learn, only one look in a light or dark variant.
+- **Private and offline** : no network code at all: no telemetry, no account, no update check. Its settings are one JSON file that you can read, edit and back up.
+- **Open source** : the whole code is here, with nothing hidden in a binary blob, and the scope is kept deliberately small.
 
 **Left out on purpose:** animations, skins, user-made themes, plugins, widgets, system monitors, task switching and running-app indicators, live thumbnails, multiple docks, cloud sync, accounts and background updaters.
 
 ## Highlights
 
-- **Launch anything** — programs (with arguments, a start folder and an optional "run as administrator"), files, folders, Windows tools such as Task Manager, and shell objects like the Recycle Bin or your Desktop, Documents and Downloads folders.
-- **Folder stacks** — a folder opens as a grid popup of real icons and names. Big folders stay instant: a 5,000-file folder opens in about 0.1 s, with a "+N more" tile that opens it in Explorer.
-- **Real icons, or yours** — Windows icons are extracted once and cached; custom icons can be PNG or ICO. The Recycle Bin can show a different icon when it is empty and when it is full, and offers "Empty Recycle Bin…" in its menu.
-- **Stays out of the way** — three behaviors: *raise on hover* (the default), *auto-hide* and *always on top*. A fullscreen app or game on the dock's monitor makes it step aside.
-- **Any monitor, any edge** — choose the monitor, the edge, the alignment, offsets and margins. Per-monitor DPI is handled, and if the monitor goes away the dock moves to the primary one and comes back when it returns.
-- **Basic customisation, applied live** — icon size, spacing, separators, hover labels, an optional frame behind the icons, folder stack size and name lines. The settings window and the frame follow your Windows light or dark theme, or stay light or dark if you choose.
-- **Tray icon and startup** — a notification-area icon opens the settings or quits; a "Start with Windows" switch registers the dock for sign-in.
-- **A configuration you own** — one JSON file, export and import from the settings window, and a damaged file is set aside instead of crashing the dock.
+- **Launch anything** : programs (with arguments, a start folder and an optional "run as administrator"), files, folders, Windows tools such as Task Manager, and shell objects like the Recycle Bin or your Desktop, Documents and Downloads folders.
+- **Folder stacks** : a folder opens as a grid popup of real icons and names. Big folders stay instant: a 5,000-file folder opens in about 0.1 s, with a "+N more" tile that opens it in Explorer.
+- **Real icons, or yours** : Windows icons are extracted once and cached; custom icons can be PNG or ICO. The Recycle Bin can show a different icon when it is empty and when it is full, and offers "Empty Recycle Bin…" in its menu.
+- **Stays out of the way** : three behaviors: *raise on hover* (the default), *auto-hide* and *always on top*. A fullscreen app or game on the dock's monitor makes it step aside.
+- **Any monitor, any edge** : choose the monitor, the edge, the alignment, offsets and margins. Per-monitor DPI is handled, and if the monitor goes away the dock moves to the primary one and comes back when it returns.
+- **Basic customisation, applied live** : icon size, spacing, separators, hover labels, an optional frame behind the icons, folder stack size and name lines. The settings window and the frame follow your Windows light or dark theme, or stay light or dark if you choose.
+- **Tray icon and startup** : a notification-area icon opens the settings or quits; a "Start with Windows" switch registers the dock for sign-in.
+- **A configuration you own** : one JSON file, export and import from the settings window, and a damaged file is set aside instead of crashing the dock.
 
 ## Screenshots
 
