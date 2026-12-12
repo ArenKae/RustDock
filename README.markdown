@@ -109,7 +109,7 @@ The dock appears on your primary monitor. With [`just`](https://github.com/casey
 | --- | --- |
 | Settings | `%LOCALAPPDATA%\RustDock\config.json` |
 | Logs | `%LOCALAPPDATA%\RustDock\logs\` |
-| Start with Windows | one value named `RustDock` under `HKCU\Software\Microsoft\Windows\CurrentVersion\Run` |
+| Start with Windows | a sign-in task named `RustDock` in Task Scheduler, for your account only |
 
 Command line: `--config <path>` uses another config file, `--monitor <index>` shows the dock on that monitor for this run only, and `--list-monitors` prints the monitors and their indexes.
 
@@ -123,7 +123,7 @@ To uninstall, switch off *Start with Windows*, quit the dock, then delete its fo
 | **Slint on its CPU renderer** | In the project's own benchmark, the Direct3D renderer held about 230 MB of private memory and the CPU renderer about 4 MB, with no visual advantage for the GPU one. A dock without animations has no use for it. |
 | **Events instead of polling** | Windows messages and one-shot timers only. The screen-edge trigger follows real mouse input on its own thread: no global mouse hook, no timer that keeps ticking. |
 | **Plain Win32 window ordering** | The dock is raised and lowered with ordinary z-order calls and never takes focus. No Explorer or desktop internals are touched, and it registers itself again when Explorer restarts. |
-| **One JSON file** | Readable, easy to back up and to move to another PC. No database, and the registry is used only for *Start with Windows*. |
+| **One JSON file** | Readable, easy to back up and to move to another PC. No database and no registry settings; *Start with Windows* is a Task Scheduler task. |
 | **One look instead of skins** | A skin engine is a large amount of code to carry and keep fast. One clean look, in a light or dark variant that follows Windows unless you fix it in the settings, keeps the dock small. |
 | **Folder stacks listed on open** | A stack reads its folder when you open it, shows the first entries and drops everything when it closes. Nothing watches your disk in the background. |
 

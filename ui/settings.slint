@@ -599,7 +599,7 @@ export component SettingsWindow inherits Window {
 
                         SettingRow {
                             label: "Start with Windows";
-                            help: "Starts RustDock automatically when you sign in to Windows. You can also switch it off in Windows Settings, under Apps > Startup.";
+                            help: "Starts RustDock as soon as you sign in to Windows, through a RustDock task in Task Scheduler.";
                             AccentSwitch {
                                 accessible-label: "Start with Windows";
                                 checked <=> root.autostart;

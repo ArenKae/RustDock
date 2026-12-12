@@ -7,7 +7,7 @@ pub mod icons;
 pub mod monitor;
 pub mod picker;
 mod raw_window;
-pub mod registry;
+pub mod scheduler;
 pub mod shell;
 pub mod single_instance;
 pub mod tray;

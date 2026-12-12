@@ -12,11 +12,10 @@ Getting started
 Where things are kept
   Settings:  %LOCALAPPDATA%\RustDock\config.json
   Logs:      %LOCALAPPDATA%\RustDock\logs\
-  Startup:   one value named RustDock under
-             HKEY_CURRENT_USER\Software\Microsoft\Windows\CurrentVersion\Run
+  Startup:   a sign-in task named RustDock in Task Scheduler, for your account only
 
 Command line
-  rustdock.exe --config <path>      use another config file (it gets its own startup entry)
+  rustdock.exe --config <path>      use another config file (it gets its own startup task)
   rustdock.exe --monitor <index>    show the dock on that monitor, this time only
   rustdock.exe --list-monitors      print the monitors and their indexes
 

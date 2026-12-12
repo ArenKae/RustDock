@@ -17,7 +17,7 @@ use crate::model::presets::{self, PresetFolder};
 use crate::platform::windows::monitor;
 use crate::platform::windows::picker::PickOwner;
 use crate::platform::windows::shell::{self, KnownFolder, PickKind, expand_environment};
-use crate::services::autostart::RegistryStore;
+use crate::services::autostart::SchedulerStore;
 use crate::services::icon_cache::IconLoad;
 use crate::services::{config_store, icon_cache, launcher};
 
@@ -141,18 +141,23 @@ impl App {
             return;
         };
         let result = if wanted {
-            self.autostart.enable(&mut RegistryStore)
+            self.autostart.enable(&mut SchedulerStore)
         } else {
-            self.autostart.disable(&mut RegistryStore)
+            self.autostart.disable(&mut SchedulerStore)
         };
         match result {
             Ok(()) => info!(
                 wanted,
-                value = self.autostart.value_name(),
+                task = self.autostart.task_name(),
                 command = self.autostart.command(),
-                "startup entry changed"
+                "startup task changed"
             ),
-            Err(error) => warn!(%error, wanted, "the startup entry could not be changed"),
+            Err(error) => warn!(
+                %error,
+                wanted,
+                task = self.autostart.task_name(),
+                "the startup task could not be changed"
+            ),
         }
         self.show_autostart_state();
     }

@@ -41,7 +41,7 @@ use crate::platform::windows::picker::Picker;
 use crate::platform::windows::shell::{self, expand_environment};
 use crate::platform::windows::trigger::Trigger;
 use crate::platform::windows::window::{self, DockSurface};
-use crate::services::autostart::{Autostart, AutostartState, RegistryStore};
+use crate::services::autostart::{Autostart, AutostartState, SchedulerStore};
 use crate::services::icon_cache::{self, IconCache, IconKey, IconLoad};
 use crate::services::reachability::Reachability;
 
@@ -423,10 +423,10 @@ impl App {
         let Some(settings) = &self.settings else {
             return;
         };
-        let state = match self.autostart.state(&RegistryStore) {
+        let state = match self.autostart.state(&SchedulerStore) {
             Ok(state) => state,
             Err(error) => {
-                warn!(%error, "the startup entry could not be read");
+                warn!(%error, task = self.autostart.task_name(), "the startup task could not be read");
                 AutostartState::Off
             }
         };

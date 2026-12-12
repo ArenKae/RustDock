@@ -9,37 +9,94 @@ $repoRoot = (Resolve-Path (Join-Path $PSScriptRoot '..')).Path
 $Exe = (Resolve-Path $Exe).Path
 $work = Join-Path $repoRoot 'target\session-check'
 
-$RUN_KEY = 'HKCU:\Software\Microsoft\Windows\CurrentVersion\Run'
-$APPROVED_KEY = 'HKCU:\Software\Microsoft\Windows\CurrentVersion\Explorer\StartupApproved\Run'
-$DISABLED_APPROVAL = [byte[]](3, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0)
+$TASK_TRIGGER_LOGON = 9
+$TASK_ACTION_EXEC = 0
+$TASK_LOGON_INTERACTIVE_TOKEN = 3
+$TASK_RUNLEVEL_LUA = 0
+$TASK_CREATE_OR_UPDATE = 6
+$TASK_ENUM_HIDDEN = 1
+$TASK_STATE_READY = 3
+$TASK_STATE_RUNNING = 4
+$REAL_TASK = 'RustDock'
+$scheduler = New-Object -ComObject Schedule.Service
+$scheduler.Connect()
+$taskRoot = $scheduler.GetFolder('\')
+$currentUser = [Security.Principal.WindowsIdentity]::GetCurrent().Name
 $testNames = [System.Collections.Generic.HashSet[string]]::new([StringComparer]::OrdinalIgnoreCase)
 
-function Get-RunEntries {
-    $key = Get-Item -LiteralPath $RUN_KEY
-    foreach ($name in $key.GetValueNames()) {
-        $command = [string]$key.GetValue($name)
-        if ($command.IndexOf($work, [StringComparison]::OrdinalIgnoreCase) -ge 0) {
-            [void]$testNames.Add($name)
-            [pscustomobject]@{ Name = $name; Command = $command }
+function Get-TestTasks {
+    foreach ($task in @($taskRoot.GetTasks($TASK_ENUM_HIDDEN))) {
+        if ($task.Name -notlike 'RustDock.*') { continue }
+        $actions = $task.Definition.Actions
+        $action = if ($actions.Count -ge 1) { $actions.Item(1) }
+        $path = if ($action -and $action.Type -eq $TASK_ACTION_EXEC) { [string]$action.Path } else { '' }
+        $arguments = if ($action -and $action.Type -eq $TASK_ACTION_EXEC) { [string]$action.Arguments } else { '' }
+        if ("$path $arguments".IndexOf($work, [StringComparison]::OrdinalIgnoreCase) -ge 0) {
+            [void]$testNames.Add($task.Name)
+            [pscustomobject]@{ Name = $task.Name; Path = $path; Arguments = $arguments; Enabled = [bool]$task.Enabled; Task = $task }
         }
     }
 }
 
-function Get-Approval([string] $Name) {
-    $key = Get-Item -LiteralPath $APPROVED_KEY -ErrorAction SilentlyContinue
-    if ($key) { $key.GetValue($Name) }
+function Get-TaskXml([string] $Name) {
+    try { $taskRoot.GetTask($Name).Xml } catch { $null }
 }
 
-function Remove-TestEntries {
-    foreach ($entry in @(Get-RunEntries)) {
-        Remove-ItemProperty -LiteralPath $RUN_KEY -Name $entry.Name -ErrorAction SilentlyContinue
+function Get-TaskState([string] $Name) {
+    try { $taskRoot.GetTask($Name).State } catch { $null }
+}
+
+function Remove-TestTasks {
+    foreach ($entry in @(Get-TestTasks)) {
+        try { $taskRoot.DeleteTask($entry.Name, 0) } catch { }
     }
     foreach ($name in $testNames) {
-        Remove-ItemProperty -LiteralPath $APPROVED_KEY -Name $name -ErrorAction SilentlyContinue
+        if ($name -ne $REAL_TASK) {
+            try { $taskRoot.DeleteTask($name, 0) } catch { }
+        }
     }
 }
 
-Remove-TestEntries
+function Register-OutsideTask([string] $Name, [string] $Path, [string] $Arguments) {
+    $definition = $scheduler.NewTask(0)
+    $definition.Principal.UserId = $currentUser
+    $definition.Principal.LogonType = $TASK_LOGON_INTERACTIVE_TOKEN
+    $trigger = $definition.Triggers.Create($TASK_TRIGGER_LOGON)
+    $trigger.UserId = $currentUser
+    $action = $definition.Actions.Create($TASK_ACTION_EXEC)
+    $action.Path = $Path
+    $action.Arguments = $Arguments
+    [void]$taskRoot.RegisterTaskDefinition($Name, $definition, $TASK_CREATE_OR_UPDATE, $null, $null, $TASK_LOGON_INTERACTIVE_TOKEN)
+}
+
+function Get-TaskProblems($Entry) {
+    $definition = $Entry.Task.Definition
+    $problems = [System.Collections.Generic.List[string]]::new()
+    $triggers = $definition.Triggers
+    if ($triggers.Count -ne 1) {
+        $problems.Add("triggers=$($triggers.Count)")
+    }
+    else {
+        $trigger = $triggers.Item(1)
+        if ($trigger.Type -ne $TASK_TRIGGER_LOGON) { $problems.Add("trigger_type=$($trigger.Type)") }
+        if ([string]$trigger.UserId -ine $currentUser) { $problems.Add("trigger_user='$($trigger.UserId)'") }
+        if ($trigger.Delay) { $problems.Add("delay=$($trigger.Delay)") }
+        if (-not $trigger.Enabled) { $problems.Add('trigger_disabled') }
+    }
+    if ($definition.Actions.Count -ne 1) { $problems.Add("actions=$($definition.Actions.Count)") }
+    $principal = $definition.Principal
+    if ($principal.LogonType -ne $TASK_LOGON_INTERACTIVE_TOKEN) { $problems.Add("logon_type=$($principal.LogonType)") }
+    if ($principal.RunLevel -ne $TASK_RUNLEVEL_LUA) { $problems.Add("run_level=$($principal.RunLevel)") }
+    $settings = $definition.Settings
+    if ($settings.Priority -ne 4) { $problems.Add("priority=$($settings.Priority)") }
+    if ($settings.ExecutionTimeLimit -ne 'PT0S') { $problems.Add("time_limit=$($settings.ExecutionTimeLimit)") }
+    if ($settings.DisallowStartIfOnBatteries) { $problems.Add('no_start_on_battery') }
+    if ($settings.StopIfGoingOnBatteries) { $problems.Add('stops_on_battery') }
+    if (-not $settings.Enabled) { $problems.Add('disabled') }
+    $problems -join ' '
+}
+
+Remove-TestTasks
 if (Test-Path $work) {
     Remove-Item -LiteralPath $work -Recurse -Force
 }
@@ -237,7 +294,7 @@ function Read-Autostart($Run, [string] $What) {
         Window = $settings
         Switch = $switch
         On     = if ($switch) { Get-ToggleState $switch }
-        Disabled = Find-TextContaining $root 'turned off in Settings'
+        Disabled = Find-TextContaining $root 'disabled in Task Scheduler'
         Other  = Find-TextContaining $root 'different copy of RustDock'
     }
 }
@@ -279,9 +336,8 @@ function Start-Dock([string] $Name) {
     [pscustomobject]@{ Process = $process; Id = $process.Id; Log = $log; Ready = [bool]$ready }
 }
 
-function Start-Registered([string] $Command) {
-    if ($Command -notmatch '^"([^"]+)"\s*(.*)$') { throw "unexpected startup command: $Command" }
-    Start-Process -FilePath $Matches[1] -ArgumentList $Matches[2] -WorkingDirectory (Join-Path $env:SystemRoot 'System32') -PassThru
+function Start-Registered($Entry) {
+    Start-Process -FilePath $Entry.Path -ArgumentList $Entry.Arguments -WorkingDirectory (Join-Path $env:SystemRoot 'System32') -PassThru
 }
 
 function Get-OwnProcesses {
@@ -310,8 +366,8 @@ $config = Join-Path $work 'config.json'
     dock      = @{ monitor = @{ device_path = $monitorId; name = $monitorName }; edge = 'bottom' }
     items     = @(@{ id = 1; label = 'Notepad'; target = @{ kind = 'executable'; path = '%SystemRoot%\System32\notepad.exe' } })
 } | ConvertTo-Json -Depth 8 | Set-Content -LiteralPath $config
-$expectedCommand = '"{0}" --config "{1}"' -f $copy, $config
-$realEntryBefore = (Get-Item -LiteralPath $RUN_KEY).GetValue('RustDock')
+$expectedArguments = '--config "{0}"' -f $config
+$realTaskBefore = Get-TaskXml $REAL_TASK
 
 $cursor = [TestNative+POINT]::new()
 [void][TestNative]::GetCursorPos([ref] $cursor)
@@ -323,7 +379,7 @@ try {
     Write-Host '-- autostart switch'
     $first = Start-Dock 'first'
     Add-Check 'starts and verifies its placement' $first.Ready
-    Add-Check 'no startup entry exists before the switch is used' (@(Get-RunEntries).Count -eq 0)
+    Add-Check 'no startup task exists before the switch is used' (@(Get-TestTasks).Count -eq 0)
 
     $state = Read-Autostart $first 'initial'
     Add-Check 'the settings window exposes the autostart switch' ([bool]($state -and $state.Switch))
@@ -334,54 +390,60 @@ try {
     if ($state -and $state.Switch) {
         Add-Check 'the switch starts off with no note' (($state.On -eq $false) -and -not $state.Disabled -and -not $state.Other) "on=$($state.On)"
         [void](Invoke-Element $state.Switch $state.Window 'the autostart switch')
-        $entry = Wait-Until { $found = @(Get-RunEntries); if ($found.Count -eq 1) { $found[0] } } 4
-        Add-Check 'switching on writes exactly one Run entry' ([bool]$entry)
+        $entry = Wait-Until { $found = @(Get-TestTasks); if ($found.Count -eq 1) { $found[0] } } 4
+        Add-Check 'switching on registers exactly one task' ([bool]$entry)
         if ($entry) {
-            Add-Check 'the entry runs this copy with its config' ($entry.Command -ieq $expectedCommand) "command=$($entry.Command)"
-            Add-Check 'the entry name is scoped to the config, not the shared RustDock name' ($entry.Name -match '^RustDock\.[0-9a-f]{16}$') "name=$($entry.Name)"
-            Add-Check 'the entry is not marked disabled in Windows' (-not (Get-Approval $entry.Name))
+            Add-Check 'the task runs this copy' ($entry.Path -ieq $copy) "path=$($entry.Path)"
+            Add-Check 'the task passes this config' ($entry.Arguments -ieq $expectedArguments) "arguments=$($entry.Arguments)"
+            Add-Check 'the task name is scoped to the config, not the shared RustDock name' ($entry.Name -match '^RustDock\.[0-9a-f]{16}$') "name=$($entry.Name)"
+            Add-Check 'the task is enabled' $entry.Enabled
+            $problems = Get-TaskProblems $entry
+            Add-Check 'the task has a logon trigger for this user only, no delay, least privilege, priority 4, no time limit, battery allowed' (-not $problems) $problems
         }
         $state = Read-Autostart $first 'after switching on'
-        Add-Check 'the switch reads on after switching on' ($state -and $state.On -eq $true)
+        Add-Check 'the switch reads on after switching on' ($state -and $state.On -eq $true -and -not $state.Other -and -not $state.Disabled)
 
         [void](Invoke-Element $state.Switch $state.Window 'the autostart switch')
-        Add-Check 'switching off removes the entry' ([bool](Wait-Until { @(Get-RunEntries).Count -eq 0 } 4))
-        Add-Check 'switching off leaves no approval value behind' ($entry -and -not (Get-Approval $entry.Name))
+        Add-Check 'switching off deletes the task' ([bool](Wait-Until { @(Get-TestTasks).Count -eq 0 } 4))
 
         [void](Invoke-Element $state.Switch $state.Window 'the autostart switch')
-        $entry = Wait-Until { $found = @(Get-RunEntries); if ($found.Count -eq 1) { $found[0] } } 4
-        Add-Check 'switching on again restores the entry' ([bool]$entry)
+        $entry = Wait-Until { $found = @(Get-TestTasks); if ($found.Count -eq 1) { $found[0] } } 4
+        Add-Check 'switching on again registers the task again' ([bool]$entry)
         Close-Settings $first
     }
 
-    Write-Host '-- the settings follow the registry'
+    Write-Host '-- the settings follow Task Scheduler'
     if ($entry) {
         $name = $entry.Name
-        $command = $entry.Command
 
-        Remove-ItemProperty -LiteralPath $RUN_KEY -Name $name
-        $state = Read-Autostart $first 'entry removed outside'
-        Add-Check 'an entry removed outside RustDock reads as off' ($state -and $state.On -eq $false -and -not $state.Disabled)
+        $taskRoot.DeleteTask($name, 0)
+        $state = Read-Autostart $first 'task deleted outside'
+        Add-Check 'a task deleted outside RustDock reads as off' ($state -and $state.On -eq $false -and -not $state.Disabled)
 
-        Set-ItemProperty -LiteralPath $RUN_KEY -Name $name -Value $command
-        $state = Read-Autostart $first 'entry added outside'
-        Add-Check 'an entry added outside RustDock reads as on' ($state -and $state.On -eq $true -and -not $state.Other -and -not $state.Disabled)
+        Register-OutsideTask $name $copy $expectedArguments
+        $state = Read-Autostart $first 'task added outside'
+        Add-Check 'a task added outside RustDock reads as on' ($state -and $state.On -eq $true -and -not $state.Other -and -not $state.Disabled)
 
-        Set-ItemProperty -LiteralPath $RUN_KEY -Name $name -Value ('"{0}\other\rustdock.exe" --config "{1}"' -f $work, $config)
+        Register-OutsideTask $name (Join-Path $work 'other\rustdock.exe') $expectedArguments
         $state = Read-Autostart $first 'another copy registered'
-        Add-Check 'an entry for another copy reads as on and says so' ($state -and $state.On -eq $true -and [bool]$state.Other) "note='$($state.Other)'"
+        Add-Check 'a task for another copy reads as on and says so' ($state -and $state.On -eq $true -and [bool]$state.Other) "note='$($state.Other)'"
 
-        Set-ItemProperty -LiteralPath $RUN_KEY -Name $name -Value $command
-        New-Item -Path $APPROVED_KEY -Force | Out-Null
-        Set-ItemProperty -LiteralPath $APPROVED_KEY -Name $name -Value $DISABLED_APPROVAL -Type Binary
-        $state = Read-Autostart $first 'disabled in Windows'
-        Add-Check 'an entry disabled in Windows reads as off and says so' ($state -and $state.On -eq $false -and [bool]$state.Disabled) "note='$($state.Disabled)'"
+        Register-OutsideTask $name $copy $expectedArguments
+        $outside = $taskRoot.GetTask($name)
+        $outside.Enabled = $false
+        $state = Read-Autostart $first 'disabled in Task Scheduler'
+        Add-Check 'a task disabled in Task Scheduler reads as off and says so' ($state -and $state.On -eq $false -and [bool]$state.Disabled) "note='$($state.Disabled)'"
         if ($state -and $state.Switch) {
             [void](Invoke-Element $state.Switch $state.Window 'the autostart switch')
-            Add-Check 'switching on again clears the Windows approval flag' ([bool](Wait-Until { -not (Get-Approval $name) } 4))
-            Add-Check 'the entry is back to this copy''s command' ((@(Get-RunEntries) | Select-Object -First 1).Command -ieq $expectedCommand)
+            $entry = Wait-Until { $found = @(Get-TestTasks); if ($found.Count -eq 1 -and $found[0].Enabled) { $found[0] } } 4
+            Add-Check 'switching on again enables the task' ([bool]$entry)
+            if ($entry) {
+                Add-Check 'the task is back to this copy and config' (($entry.Path -ieq $copy) -and ($entry.Arguments -ieq $expectedArguments)) "path=$($entry.Path) arguments=$($entry.Arguments)"
+                $problems = Get-TaskProblems $entry
+                Add-Check 'switching on again restores the task settings' (-not $problems) $problems
+            }
             $state = Read-Autostart $first 'after re-enabling'
-            Add-Check 'the switch reads on once Windows allows it' ($state -and $state.On -eq $true -and -not $state.Disabled)
+            Add-Check 'the switch reads on once the task is enabled' ($state -and $state.On -eq $true -and -not $state.Disabled)
         }
         Close-Settings $first
     }
@@ -403,13 +465,19 @@ try {
     if (-not $first.Process.HasExited) { Stop-Process -Id $first.Id -Force; Start-Sleep -Milliseconds 500 }
 
     Write-Host '-- sign-in'
-    $registered = @(Get-RunEntries)
-    Add-Check 'the entry survives quitting' ($registered.Count -eq 1)
+    $registered = @(Get-TestTasks)
+    Add-Check 'the task survives quitting' ($registered.Count -eq 1)
     if ($registered.Count -eq 1) {
         Remove-Item -LiteralPath (Join-Path $work 'logs') -Recurse -Force -ErrorAction SilentlyContinue
-        $login = Start-Registered $registered[0].Command
+        [void]$registered[0].Task.Run($null)
         $started = Wait-Until { (Get-FileLog) -match 'placement verified' } 15
-        Add-Check 'the registered command starts the dock' ([bool]$started)
+        Add-Check 'running the task starts the dock' ([bool]$started)
+        $login = Wait-Until { $found = @(Get-OwnProcesses); if ($found.Count -eq 1) { $found[0] } } 3
+        Add-Check 'the task started exactly one dock process' ([bool]$login) "running: $(Format-Processes)"
+        if (-not $login) { throw 'the dock started by the task was not found' }
+        $null = $login.Handle
+        Add-Check 'Task Scheduler reports the task as running' ((Get-TaskState $registered[0].Name) -eq $TASK_STATE_RUNNING) "state=$(Get-TaskState $registered[0].Name)"
+        Add-Check 'the dock started by the task runs at normal priority' ($login.PriorityClass -eq [Diagnostics.ProcessPriorityClass]::Normal) "priority=$($login.PriorityClass)"
         $log = Get-FileLog
         Add-Check 'the dock starts on the configured monitor' ($log -match [regex]::Escape("placement verified monitor=$monitorId")) $monitorName
         $dock = [TestNative]::FindProcessWindow([uint32]$login.Id, '', 'RustDock')
@@ -417,9 +485,9 @@ try {
         Add-Check 'the dock window lies inside that monitor' ($rect -and $rect.Left -ge $screenBounds.Left -and $rect.Right -le $screenBounds.Right -and $rect.Top -ge $screenBounds.Top -and $rect.Bottom -le $screenBounds.Bottom) $(if ($rect) { "dock=$($rect.Left),$($rect.Top)-$($rect.Right),$($rect.Bottom)" })
         $consoles = @([TestNative]::VisibleWindows() | Where-Object { [TestNative]::ProcessOf($_) -eq $login.Id -and [TestNative]::ClassOf($_) -in 'ConsoleWindowClass', 'CASCADIA_HOSTING_WINDOW_CLASS' })
         Add-Check 'no console window appears' ($consoles.Count -eq 0)
-        $startedAgain = Start-Registered $registered[0].Command
+        $startedAgain = Start-Registered $registered[0]
         $quick = Wait-Until { $startedAgain.HasExited } 5
-        Add-Check 'a second start of the same entry exits at once' ([bool]$quick) "exit_code=$(if ($startedAgain.HasExited) { $startedAgain.ExitCode })"
+        Add-Check 'a second start of the same program exits at once' ([bool]$quick) "exit_code=$(if ($startedAgain.HasExited) { $startedAgain.ExitCode })"
         Add-Check 'only one dock is running' ((Get-OwnProcesses).Count -eq 1) "login_pid=$($login.Id) running: $(Format-Processes)"
     }
 
@@ -449,6 +517,8 @@ try {
             Add-Check 'the session end is logged as a quick shutdown' ($log -match 'shutting down reason="session ending" orderly=false')
             Add-Check 'no warnings, errors or panics in the signed-in run' ($log -notmatch ' (WARN|ERROR) |panicked') (($log -split "`n" | Where-Object { $_ -match ' (WARN|ERROR) |panicked' } | Select-Object -First 2) -join ' | ')
             Add-Check 'a session end leaves no RustDock process behind' ((Get-OwnProcesses).Count -eq 0) "running: $(Format-Processes)"
+            $ready = Wait-Until { (Get-TaskState $registered[0].Name) -eq $TASK_STATE_READY } 5
+            Add-Check 'the task is ready for the next sign-in once the dock has ended' ([bool]$ready) "state=$(Get-TaskState $registered[0].Name)"
         }
     }
 }
@@ -465,9 +535,9 @@ finally {
         }
     }
     foreach ($process in Get-OwnProcesses) { Stop-Process -Id $process.Id -Force -ErrorAction SilentlyContinue }
-    Remove-TestEntries
-    Add-Check 'the cleanup removed every test entry' (@(Get-RunEntries).Count -eq 0)
-    Add-Check 'the real RustDock startup entry was not touched' ((Get-Item -LiteralPath $RUN_KEY).GetValue('RustDock') -eq $realEntryBefore)
+    Remove-TestTasks
+    Add-Check 'the cleanup removed every test task' (@(Get-TestTasks).Count -eq 0)
+    Add-Check 'the real RustDock task was not touched' ((Get-TaskXml $REAL_TASK) -eq $realTaskBefore)
     [void][TestNative]::SetCursorPos($cursor.X, $cursor.Y)
 }
 
