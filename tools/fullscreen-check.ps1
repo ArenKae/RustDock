@@ -109,8 +109,8 @@ function Stop-Dock($Run) {
     }
 }
 
-function Start-Probe($Where) {
-    $probe = Start-FullscreenProbe -Left $Where.Left -Top $Where.Top -Width $Where.Width -Height $Where.Height
+function Start-Probe($Where, [switch] $Player, [switch] $Windowed) {
+    $probe = Start-FullscreenProbe -Left $Where.Left -Top $Where.Top -Width $Where.Width -Height $Where.Height -Player:$Player -Windowed:$Windowed
     if (-not (Wait-Until { [TestNative]::GetForegroundWindow() -eq $probe.Window } 0.5)) {
         $x = $Where.Left + [int]($Where.Width / 2)
         $y = $Where.Top + [int]($Where.Height / 2)
@@ -174,6 +174,82 @@ function Test-Behavior([string] $Behavior) {
             $rested = Wait-Until { if ($Behavior -eq 'auto_hide') { -not [TestNative]::IsWindowVisible($run.Dock) } else { -not (Test-Topmost $run.Dock) } } 3
             Add-Check $Behavior 'the dock goes back to rest' ([bool]$rested)
         }
+
+        Write-Host '  -- a window owned by the fullscreen one, like a player controller'
+        $entered = Get-Count $run 'fullscreen=true'
+        $probe = Start-Probe $target -Player
+        [void](Wait-Until { (Get-Count $run 'fullscreen=true') -gt $entered } 4)
+        $left = Get-Count $run 'fullscreen=false'
+        [void][TestNative]::ShowWindow($probe.Controller, $SW_SHOWNA)
+        Start-Sleep -Milliseconds 300
+        $bar = [pscustomobject]@{ X = $edgeX; Y = $target.Bottom - 30 }
+        if ([TestNative]::RootWindowAt($bar.X, $bar.Y) -eq $probe.Controller) {
+            [TestNative]::Click($bar.X, $bar.Y)
+            Start-Sleep -Milliseconds $SETTLE_MS
+            Add-Check $Behavior 'the owned window takes the foreground' ([TestNative]::GetForegroundWindow() -eq $probe.Controller)
+            [TestNative]::MovePointer($edgeX, $edgeY)
+            Start-Sleep -Milliseconds $SETTLE_MS
+            $kept = (Get-Count $run 'fullscreen=false') -eq $left -and -not (Test-TriggerArmed $run)
+            Add-Check $Behavior 'the dock stays suppressed while an owned window has the foreground' ($kept -and [TestNative]::RootWindowAt($center.X, $center.Y) -ne $run.Dock)
+            [void][TestNative]::ShowWindow($probe.Controller, 0)
+            Start-Sleep -Milliseconds $SETTLE_MS
+            $kept = (Get-Count $run 'fullscreen=false') -eq $left -and -not (Test-TriggerArmed $run)
+            Add-Check $Behavior 'the dock stays suppressed after the owned window hides' ($kept -and [TestNative]::RootWindowAt($center.X, $center.Y) -ne $run.Dock)
+        }
+        else {
+            Add-Check $Behavior 'the owned window is under the click point' $false 'click skipped'
+        }
+        foreach ($place in @{ Name = 'the same monitor'; Where = $target }, @{ Name = 'another monitor'; Where = $elsewhere }) {
+            $corner = [pscustomobject]@{ X = $place.Where.Left + 200; Y = $place.Where.Top + 200 }
+            [void][TestNative]::MoveTo($probe.Dialog, $corner.X, $corner.Y, 400, 250)
+            [void][TestNative]::ShowWindow($probe.Dialog, $SW_SHOWNA)
+            [void][TestNative]::RaiseWithoutActivating($probe.Dialog)
+            $spot = [pscustomobject]@{ X = $corner.X + 200; Y = $corner.Y + 150 }
+            if (Wait-Until { [TestNative]::RootWindowAt($spot.X, $spot.Y) -eq $probe.Dialog } 2) {
+                [TestNative]::Click($spot.X, $spot.Y)
+                Start-Sleep -Milliseconds $SETTLE_MS
+                Add-Check $Behavior "an unowned dialog of the fullscreen app on $($place.Name) takes the foreground" ([TestNative]::GetForegroundWindow() -eq $probe.Dialog)
+                [TestNative]::MovePointer($edgeX, $edgeY)
+                Start-Sleep -Milliseconds $SETTLE_MS
+                $kept = (Get-Count $run 'fullscreen=false') -eq $left -and -not (Test-TriggerArmed $run)
+                Add-Check $Behavior "the dock stays suppressed with that dialog on $($place.Name)" ($kept -and [TestNative]::RootWindowAt($center.X, $center.Y) -ne $run.Dock)
+            }
+            else {
+                $over = [TestNative]::RootWindowAt($spot.X, $spot.Y)
+                Add-Check $Behavior "the dialog on $($place.Name) is under the click point" $false "click skipped, found $([TestNative]::ClassOf($over)) '$([TestNative]::TitleOf($over))'"
+            }
+        }
+        [void][TestNative]::ShowWindow($probe.Dialog, 0)
+        [TestNative]::MovePointer($target.Left + [int]($target.Width / 2), $target.Top + [int]($target.Height / 2))
+        Stop-FullscreenProbe $probe
+        $probe = $null
+        [void](Wait-Until { (Get-Count $run 'fullscreen=false') -gt $left } 4)
+        Start-Sleep -Milliseconds $SETTLE_MS
+
+        Write-Host '  -- the foreground window becomes fullscreen without an activation'
+        $probe = Start-Probe $target -Windowed
+        Start-Sleep -Milliseconds 1000
+        Add-Check $Behavior 'the window has the foreground before it becomes fullscreen' ([TestNative]::GetForegroundWindow() -eq $probe.Window)
+        foreach ($from in 'window', 'maximized') {
+            Set-ProbeMode $probe $from
+            Start-Sleep -Milliseconds 1000
+            $entered = Get-Count $run 'fullscreen=true'
+            $left = Get-Count $run 'fullscreen=false'
+            Set-ProbeMode $probe 'fullscreen'
+            $seen = Wait-Until { (Get-Count $run 'fullscreen=true') -gt $entered } 2
+            Add-Check $Behavior "going from $from to fullscreen suppresses the dock" ([bool]$seen -and -not (Test-TriggerArmed $run))
+            [TestNative]::MovePointer($edgeX, $edgeY)
+            Start-Sleep -Milliseconds $SETTLE_MS
+            Add-Check $Behavior "the pointer at the edge does not bring the dock over it (from $from)" ([TestNative]::RootWindowAt($center.X, $center.Y) -eq $probe.Window)
+            [TestNative]::MovePointer($target.Left + [int]($target.Width / 2), $target.Top + [int]($target.Height / 2))
+            Set-ProbeMode $probe $from
+            $gone = Wait-Until { (Get-Count $run 'fullscreen=false') -gt $left } 2
+            Add-Check $Behavior "going back from fullscreen to $from releases the dock" ([bool]$gone -and (Test-TriggerArmed $run) -eq $armedExpected)
+        }
+        Add-Check $Behavior 'the window kept the foreground all along' ([TestNative]::GetForegroundWindow() -eq $probe.Window)
+        Stop-FullscreenProbe $probe
+        $probe = $null
+        Start-Sleep -Milliseconds $SETTLE_MS
 
         Write-Host '  -- activation moves'
         $entered = Get-Count $run 'fullscreen=true'
@@ -263,7 +339,8 @@ function Test-Menu {
         $probe = Start-Probe $target
         $closed = Wait-Until { -not [TestNative]::IsWindowVisible($menu) } 4
         Add-Check 'menu' 'a fullscreen window closes an open menu' ([bool]$closed)
-        Add-Check 'menu' 'the dock is not left raised over the fullscreen window' ([TestNative]::RootWindowAt($center.X, $center.Y) -eq $probe.Window)
+        $lowered = Wait-Until { [TestNative]::RootWindowAt($center.X, $center.Y) -eq $probe.Window } 0.6
+        Add-Check 'menu' 'the dock is not left raised over the fullscreen window' ([bool]$lowered)
         Test-Problems $run 'menu'
     }
     catch {

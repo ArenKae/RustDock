@@ -26,7 +26,10 @@ use super::{EventCallback, PlatformEvent};
 const RECYCLE_BIN_MESSAGE: u32 = WM_APP + 1;
 const APPBAR_MESSAGE: u32 = WM_APP + 3;
 const PROBES_FINISHED: u32 = WM_APP + 4;
-const RUDE_APP_ACTIVATED: usize = (HSHELL_WINDOWACTIVATED | HSHELL_HIGHBIT) as usize;
+// Undocumented: Windows sends these when a window starts or stops covering its monitor, even when
+// the foreground window stays the same.
+const HSHELL_FULLSCREEN_ENTERED: u32 = 0x35;
+const HSHELL_FULLSCREEN_LEFT: u32 = 0x36;
 
 // Called from probe threads: PostMessageW is the one Win32 call that is safe to make from any
 // thread toward a window that belongs to another.
@@ -254,15 +257,17 @@ fn translate(message: &Message, ids: RegisteredMessages) -> Option<PlatformEvent
         id if ids.taskbar_created != 0 && id == ids.taskbar_created => {
             Some(PlatformEvent::ShellRestarted)
         }
-        id if ids.shell_hook != 0 && id == ids.shell_hook => match message.wparam.0 {
-            code if code == HSHELL_WINDOWACTIVATED as usize
-                || code == RUDE_APP_ACTIVATED
-                || code == HSHELL_MONITORCHANGED as usize =>
-            {
-                Some(PlatformEvent::ForegroundChanged)
+        id if ids.shell_hook != 0 && id == ids.shell_hook => {
+            match message.wparam.0 as u32 & !HSHELL_HIGHBIT {
+                HSHELL_WINDOWACTIVATED | HSHELL_MONITORCHANGED => {
+                    Some(PlatformEvent::ForegroundChanged)
+                }
+                HSHELL_FULLSCREEN_ENTERED | HSHELL_FULLSCREEN_LEFT => {
+                    Some(PlatformEvent::FullscreenChanged)
+                }
+                _ => None,
             }
-            _ => None,
-        },
+        }
         _ => None,
     }
 }
@@ -359,11 +364,7 @@ mod tests {
 
     #[test]
     fn activations_and_monitor_moves_reach_the_app_but_other_shell_traffic_does_not() {
-        for code in [
-            HSHELL_WINDOWACTIVATED as usize,
-            RUDE_APP_ACTIVATED,
-            HSHELL_MONITORCHANGED as usize,
-        ] {
+        for code in [4usize, 0x8004, 16] {
             assert_eq!(
                 translated(SHELL_HOOK, code),
                 Some(PlatformEvent::ForegroundChanged),
@@ -372,6 +373,17 @@ mod tests {
         }
         for code in [1usize, 2, 6, 0x8006] {
             assert_eq!(translated(SHELL_HOOK, code), None, "{code:#x}");
+        }
+    }
+
+    #[test]
+    fn fullscreen_changes_without_an_activation_reach_the_app() {
+        for code in [0x35usize, 0x36, 0x8035, 0x8036] {
+            assert_eq!(
+                translated(SHELL_HOOK, code),
+                Some(PlatformEvent::FullscreenChanged),
+                "{code:#x}"
+            );
         }
     }
 

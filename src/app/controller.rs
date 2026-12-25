@@ -218,9 +218,13 @@ impl App {
             }
             AppEvent::ShellRestarted => self.shell_restarted(),
             AppEvent::TrayAction(action) => self.menu_action(action),
-            AppEvent::TriggerEntered => self.drive(VisibilityEvent::PointerEntered),
+            AppEvent::TriggerEntered => {
+                self.check_fullscreen();
+                self.drive(VisibilityEvent::PointerEntered);
+            }
             AppEvent::DockEntered => {
                 self.sync_click_activation(true);
+                self.check_fullscreen();
                 self.drive(VisibilityEvent::PointerEntered);
             }
             AppEvent::TriggerLeft => self.drive(VisibilityEvent::PointerLeft),

@@ -8,15 +8,16 @@ use ::windows::Win32::System::LibraryLoader::GetModuleHandleW;
 use ::windows::Win32::UI::HiDpi::GetSystemMetricsForDpi;
 use ::windows::Win32::UI::Shell::{DefSubclassProc, RemoveWindowSubclass, SetWindowSubclass};
 use ::windows::Win32::UI::WindowsAndMessaging::{
-    GW_HWNDNEXT, GWL_EXSTYLE, GWL_STYLE, GetClassNameW, GetCursorPos, GetForegroundWindow,
-    GetTopWindow, GetWindow, GetWindowLongPtrW, GetWindowRect, GetWindowThreadProcessId, HICON,
-    HWND_NOTOPMOST, HWND_TOPMOST, ICON_BIG, ICON_SMALL, IMAGE_ICON, IsIconic, IsWindow,
-    IsWindowVisible, LR_SHARED, LoadImageW, MA_ACTIVATE, MA_NOACTIVATE, SET_WINDOW_POS_FLAGS,
-    SM_CXICON, SM_CXSMICON, SM_CYICON, SM_CYSMICON, STYLESTRUCT, SWP_FRAMECHANGED, SWP_HIDEWINDOW,
-    SWP_NOACTIVATE, SWP_NOMOVE, SWP_NOOWNERZORDER, SWP_NOSIZE, SWP_NOZORDER, SWP_SHOWWINDOW,
-    SYSTEM_METRICS_INDEX, SendMessageW, SetForegroundWindow, SetWindowLongPtrW, SetWindowPos,
-    WM_LBUTTONDOWN, WM_MOUSEACTIVATE, WM_NCDESTROY, WM_SETICON, WM_STYLECHANGING, WS_CAPTION,
-    WS_EX_APPWINDOW, WS_EX_NOACTIVATE, WS_EX_TOOLWINDOW, WS_EX_TOPMOST, WS_MAXIMIZE,
+    GW_HWNDNEXT, GW_OWNER, GWL_EXSTYLE, GWL_STYLE, GetClassNameW, GetCursorPos,
+    GetForegroundWindow, GetTopWindow, GetWindow, GetWindowLongPtrW, GetWindowRect,
+    GetWindowThreadProcessId, HICON, HWND_NOTOPMOST, HWND_TOPMOST, ICON_BIG, ICON_SMALL,
+    IMAGE_ICON, IsIconic, IsWindow, IsWindowVisible, LR_SHARED, LoadImageW, MA_ACTIVATE,
+    MA_NOACTIVATE, SET_WINDOW_POS_FLAGS, SM_CXICON, SM_CXSMICON, SM_CYICON, SM_CYSMICON,
+    STYLESTRUCT, SWP_FRAMECHANGED, SWP_HIDEWINDOW, SWP_NOACTIVATE, SWP_NOMOVE, SWP_NOOWNERZORDER,
+    SWP_NOSIZE, SWP_NOZORDER, SWP_SHOWWINDOW, SYSTEM_METRICS_INDEX, SendMessageW,
+    SetForegroundWindow, SetWindowLongPtrW, SetWindowPos, WM_LBUTTONDOWN, WM_MOUSEACTIVATE,
+    WM_NCDESTROY, WM_SETICON, WM_STYLECHANGING, WS_CAPTION, WS_EX_APPWINDOW, WS_EX_NOACTIVATE,
+    WS_EX_TOOLWINDOW, WS_EX_TOPMOST, WS_EX_TRANSPARENT, WS_MAXIMIZE,
 };
 use ::windows::core::{Error, PCWSTR, Result};
 
@@ -31,6 +32,7 @@ const SHELL_SURFACE_CLASSES: [&str; 4] = [
     "Shell_SecondaryTrayWnd",
 ];
 const SHELL_FLYOUT_CLASS: &str = "Windows.UI.Core.CoreWindow";
+const OWNER_CHAIN_LIMIT: usize = 16;
 const Z_ORDER_ONLY: SET_WINDOW_POS_FLAGS =
     SET_WINDOW_POS_FLAGS(SWP_NOACTIVATE.0 | SWP_NOMOVE.0 | SWP_NOSIZE.0 | SWP_NOOWNERZORDER.0);
 const VISIBILITY_ONLY: SET_WINDOW_POS_FLAGS = SET_WINDOW_POS_FLAGS(
@@ -351,20 +353,80 @@ fn ex_style(hwnd: HWND) -> u32 {
 pub fn fullscreen_covers(monitor: Rect) -> bool {
     let foreground = unsafe { GetForegroundWindow() };
     if foreground.is_invalid()
-        || !unsafe { IsWindowVisible(foreground) }.as_bool()
-        || unsafe { IsIconic(foreground) }.as_bool()
-        || is_cloaked(foreground)
         || belongs_to_current_process(foreground)
         || is_shell_surface(foreground)
     {
         return false;
     }
-    let mut frame = RECT::default();
-    if unsafe { GetWindowRect(foreground, &mut frame) }.is_err() {
+    is_covered(
+        foreground,
+        owner_of,
+        |window| is_fullscreen_window(window, monitor),
+        |window| covered_by_same_app(window, monitor),
+    )
+}
+
+// A window that belongs to a fullscreen one (a player's controller, a dialog) stands for it, on any
+// monitor. It needs no visibility of its own: it can keep the foreground after hiding.
+fn is_covered<W: Copy>(
+    foreground: W,
+    owner_of: impl Fn(W) -> Option<W>,
+    is_fullscreen: impl Fn(W) -> bool,
+    covered_by_same_app: impl Fn(W) -> bool,
+) -> bool {
+    is_fullscreen(foreground)
+        || std::iter::successors(owner_of(foreground), |&window| owner_of(window))
+            .take(OWNER_CHAIN_LIMIT)
+            .any(is_fullscreen)
+        || covered_by_same_app(foreground)
+}
+
+// Many dialogs have no owner, so the process links them to the fullscreen window.
+fn covered_by_same_app(foreground: HWND, monitor: Rect) -> bool {
+    let process = process_of(foreground);
+    let hides_the_monitor = frame_of(foreground)
+        .is_some_and(|frame| hides_fullscreen(frame, monitor, style_of(foreground)));
+    !hides_the_monitor
+        && top_level_windows().any(|window| {
+            process_of(window) == process
+                && can_be_an_app(ex_style(window))
+                && is_fullscreen_window(window, monitor)
+        })
+}
+
+// Leaves out the invisible, click-through overlays some programs stretch over the whole monitor.
+fn can_be_an_app(ex_style: u32) -> bool {
+    ex_style & (WS_EX_TOOLWINDOW.0 | WS_EX_NOACTIVATE.0 | WS_EX_TRANSPARENT.0) == 0
+}
+
+fn is_fullscreen_window(window: HWND, monitor: Rect) -> bool {
+    if !unsafe { IsWindowVisible(window) }.as_bool()
+        || unsafe { IsIconic(window) }.as_bool()
+        || is_cloaked(window)
+        || belongs_to_current_process(window)
+        || is_shell_surface(window)
+    {
         return false;
     }
-    let style = unsafe { GetWindowLongPtrW(foreground, GWL_STYLE) } as u32;
-    is_fullscreen_frame(frame.into(), monitor, style)
+    frame_of(window).is_some_and(|frame| is_fullscreen_frame(frame, monitor, style_of(window)))
+}
+
+fn style_of(window: HWND) -> u32 {
+    unsafe { GetWindowLongPtrW(window, GWL_STYLE) as u32 }
+}
+
+fn owner_of(window: HWND) -> Option<HWND> {
+    unsafe { GetWindow(window, GW_OWNER) }.ok()
+}
+
+fn frame_of(window: HWND) -> Option<Rect> {
+    let mut frame = RECT::default();
+    unsafe { GetWindowRect(window, &mut frame) }.ok()?;
+    Some(frame.into())
+}
+
+fn overlaps(a: Rect, b: Rect) -> bool {
+    a.left < b.right && a.right > b.left && a.top < b.bottom && a.bottom > b.top
 }
 
 // An ordinary maximized window (caption and maximized) fills the monitor too when the taskbar is
@@ -374,8 +436,27 @@ fn is_fullscreen_frame(frame: Rect, monitor: Rect, style: u32) -> bool {
         && frame.top <= monitor.top
         && frame.right >= monitor.right
         && frame.bottom >= monitor.bottom;
-    let ordinary_maximize = style & WS_CAPTION.0 == WS_CAPTION.0 && style & WS_MAXIMIZE.0 != 0;
-    covers && !ordinary_maximize
+    covers && !is_ordinary_maximized(style)
+}
+
+// A maximized window's frame reaches a few pixels into the neighboring monitors, so its center says
+// which monitor it is on.
+fn hides_fullscreen(frame: Rect, monitor: Rect, style: u32) -> bool {
+    let center = Point {
+        x: frame.left + frame.width() / 2,
+        y: frame.top + frame.height() / 2,
+    };
+    is_ordinary_maximized(style) && monitor.contains(center)
+}
+
+fn is_ordinary_maximized(style: u32) -> bool {
+    style & WS_CAPTION.0 == WS_CAPTION.0 && style & WS_MAXIMIZE.0 != 0
+}
+
+fn top_level_windows() -> impl Iterator<Item = HWND> {
+    std::iter::successors(unsafe { GetTopWindow(None) }.ok(), |&window| {
+        unsafe { GetWindow(window, GW_HWNDNEXT) }.ok()
+    })
 }
 
 // The dock goes directly behind the lowest window that overlaps it, so it is behind every window
@@ -383,15 +464,9 @@ fn is_fullscreen_frame(frame: Rect, monitor: Rect, style: u32) -> bool {
 fn lowering_anchor(own: HWND) -> Option<HWND> {
     let mut dock = RECT::default();
     unsafe { GetWindowRect(own, &mut dock) }.ok()?;
-    let mut lowest = None;
-    let mut candidate = unsafe { GetTopWindow(None) }.ok();
-    while let Some(window) = candidate {
-        if window != own && covers_dock(window, &dock) {
-            lowest = Some(window);
-        }
-        candidate = unsafe { GetWindow(window, GW_HWNDNEXT) }.ok();
-    }
-    lowest
+    top_level_windows()
+        .filter(|&window| window != own && covers_dock(window, &dock))
+        .last()
 }
 
 fn covers_dock(window: HWND, dock: &RECT) -> bool {
@@ -404,12 +479,7 @@ fn covers_dock(window: HWND, dock: &RECT) -> bool {
     {
         return false;
     }
-    let mut frame = RECT::default();
-    unsafe { GetWindowRect(window, &mut frame) }.is_ok()
-        && frame.left < dock.right
-        && frame.right > dock.left
-        && frame.top < dock.bottom
-        && frame.bottom > dock.top
+    frame_of(window).is_some_and(|frame| overlaps(frame, Rect::from(*dock)))
 }
 
 fn is_cloaked(window: HWND) -> bool {
@@ -427,9 +497,13 @@ fn is_cloaked(window: HWND) -> bool {
 }
 
 fn belongs_to_current_process(hwnd: HWND) -> bool {
+    process_of(hwnd) == std::process::id()
+}
+
+fn process_of(hwnd: HWND) -> u32 {
     let mut process_id = 0;
     unsafe { GetWindowThreadProcessId(hwnd, Some(&mut process_id)) };
-    process_id == std::process::id()
+    process_id
 }
 
 fn is_shell_surface(hwnd: HWND) -> bool {
@@ -541,6 +615,107 @@ mod tests {
     #[test]
     fn a_captionless_maximized_window_is_fullscreen() {
         assert!(is_fullscreen_frame(MONITOR, MONITOR, POPUP | WS_MAXIMIZE.0));
+    }
+
+    const PLAYER: u32 = 1;
+    const CONTROLLER: u32 = 2;
+    const DIALOG: u32 = 3;
+    const DIALOG_CHILD: u32 = 4;
+    const NOTEPAD: u32 = 5;
+    const EDITOR_DIALOG: u32 = 6;
+    const EDITOR: u32 = 7;
+    const PLAYER_MESSAGES: u32 = 8;
+
+    fn owner(window: u32) -> Option<u32> {
+        match window {
+            CONTROLLER | DIALOG => Some(PLAYER),
+            DIALOG_CHILD => Some(DIALOG),
+            EDITOR_DIALOG => Some(EDITOR),
+            _ => None,
+        }
+    }
+
+    fn covered_with_the_player_fullscreen(foreground: u32) -> bool {
+        is_covered(
+            foreground,
+            owner,
+            |window| window == PLAYER,
+            |window| window == PLAYER_MESSAGES,
+        )
+    }
+
+    #[test]
+    fn a_fullscreen_window_in_the_foreground_covers_the_monitor() {
+        assert!(covered_with_the_player_fullscreen(PLAYER));
+    }
+
+    #[test]
+    fn a_window_owned_by_a_fullscreen_one_keeps_the_monitor_covered() {
+        for window in [CONTROLLER, DIALOG, DIALOG_CHILD] {
+            assert!(covered_with_the_player_fullscreen(window), "{window}");
+        }
+    }
+
+    #[test]
+    fn a_window_of_another_app_releases_the_monitor() {
+        for window in [NOTEPAD, EDITOR, EDITOR_DIALOG] {
+            assert!(!covered_with_the_player_fullscreen(window), "{window}");
+        }
+    }
+
+    #[test]
+    fn an_unowned_window_of_the_fullscreen_app_keeps_the_monitor_covered() {
+        assert!(covered_with_the_player_fullscreen(PLAYER_MESSAGES));
+    }
+
+    #[test]
+    fn only_a_maximized_window_on_the_same_monitor_hides_a_fullscreen_one() {
+        let maximized = OVERLAPPED_WINDOW | WS_MAXIMIZE.0;
+        let here = Rect::new(-1928, 127, 8, 1183);
+        let next_door = Rect::new(-9, -9, 2569, 1399);
+        assert!(hides_fullscreen(here, MONITOR, maximized));
+        assert!(!hides_fullscreen(here, MONITOR, OVERLAPPED_WINDOW));
+        assert!(!hides_fullscreen(next_door, MONITOR, maximized));
+    }
+
+    #[test]
+    fn an_owner_cycle_ends() {
+        assert!(!is_covered(
+            CONTROLLER,
+            |window| Some(if window == CONTROLLER {
+                DIALOG
+            } else {
+                CONTROLLER
+            }),
+            |window| window == PLAYER,
+            |_| false,
+        ));
+    }
+
+    #[test]
+    fn overlays_and_helper_windows_are_not_the_fullscreen_window_of_an_app() {
+        assert!(can_be_an_app(0));
+        assert!(can_be_an_app(WS_EX_TOPMOST.0 | WS_EX_APPWINDOW.0));
+        for style in [
+            WS_EX_TOOLWINDOW.0,
+            WS_EX_NOACTIVATE.0,
+            WS_EX_TRANSPARENT.0 | WS_EX_TOPMOST.0,
+        ] {
+            assert!(!can_be_an_app(style), "{style:#x}");
+        }
+    }
+
+    #[test]
+    fn frames_overlap_only_when_they_share_some_area() {
+        assert!(overlaps(Rect::new(-1360, 1150, -560, 1215), MONITOR));
+        assert!(overlaps(Rect::new(-200, 500, 300, 700), MONITOR));
+        for frame in [
+            Rect::new(0, 135, 800, 600),
+            Rect::new(-1920, 1215, -1120, 1280),
+            Rect::new(-32000, -32000, -31840, -31972),
+        ] {
+            assert!(!overlaps(frame, MONITOR), "{frame}");
+        }
     }
 
     const REQUIRED: u32 = WS_EX_NOACTIVATE.0 | WS_EX_TOOLWINDOW.0;
